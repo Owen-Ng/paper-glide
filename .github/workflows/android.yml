@@ -141,34 +141,45 @@ jobs:
       - name: Create the virtual device
         run: |
           set -euo pipefail
-          avd="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
-          if [[ "${{ matrix.profile }}" == "pixel7pro" ]]; then
-            device=pixel_7_pro
-          else
-            device=pixel
-          fi
-          echo "Creating AVD paper on device $device"
-          set +o pipefail
-          echo no | "$avd" create avd \
-            --name paper \
-            --package "system-images;android-${{ matrix.api }};google_apis;x86_64" \
-            --device "$device" \
-            --force
-          set -o pipefail
-          CFG="$HOME/.android/avd/paper.avd/config.ini"
-          if [[ ! -f "$CFG" ]]; then
-            echo "AVD config was not written"
+          image="system-images/android-${{ matrix.api }}/google_apis/x86_64"
+          if [[ ! -d "$ANDROID_HOME/$image" ]]; then
+            echo "System image is missing: $ANDROID_HOME/$image"
+            find "$ANDROID_HOME/system-images" -maxdepth 3 -type d -print || true
             exit 1
           fi
-          {
-            echo "hw.lcd.width=${{ matrix.width }}"
-            echo "hw.lcd.height=${{ matrix.height }}"
-            echo "hw.lcd.density=${{ matrix.density }}"
-            echo "hw.keyboard=yes"
-            echo "hw.ramSize=2048"
-            echo "hw.gpu.enabled=yes"
-            echo "hw.gpu.mode=swiftshader_indirect"
-          } >> "$CFG"
+          mkdir -p "$HOME/.android/avd/paper.avd"
+          printf '%s\n' \
+            "avd.ini.encoding=UTF-8" \
+            "path=$HOME/.android/avd/paper.avd" \
+            "path.rel=avd/paper.avd" \
+            "target=android-${{ matrix.api }}" \
+            > "$HOME/.android/avd/paper.ini"
+          printf '%s\n' \
+            "abi.type=x86_64" \
+            "avd.ini.encoding=UTF-8" \
+            "disk.dataPartition.size=2G" \
+            "fastboot.forceColdBoot=yes" \
+            "hw.cpu.arch=x86_64" \
+            "hw.cpu.ncore=2" \
+            "hw.gpu.enabled=yes" \
+            "hw.gpu.mode=swiftshader_indirect" \
+            "hw.keyboard=yes" \
+            "hw.lcd.density=${{ matrix.density }}" \
+            "hw.lcd.height=${{ matrix.height }}" \
+            "hw.lcd.width=${{ matrix.width }}" \
+            "hw.mainKeys=no" \
+            "hw.ramSize=2048" \
+            "image.sysdir.1=${image}/" \
+            "showDeviceFrame=no" \
+            "skin.dynamic=yes" \
+            "tag.display=Google APIs" \
+            "tag.id=google_apis" \
+            "vm.heapSize=256" \
+            > "$HOME/.android/avd/paper.avd/config.ini"
+          echo "---- paper.ini ----"
+          cat "$HOME/.android/avd/paper.ini"
+          echo "---- config.ini ----"
+          cat "$HOME/.android/avd/paper.avd/config.ini"
 
       - name: Boot the emulator
         run: |
