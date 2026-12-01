@@ -1,11 +1,19 @@
 import PaperGlideCore
 import SwiftUI
+#if DEBUG
+import UIKit
+import UniformTypeIdentifiers
+#endif
 
 struct DeathView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var cloud: CloudModel
     @State private var draft = ""
     @State private var cardCache = ShareCardCache()
+    #if DEBUG
+    @State private var copiedCard = ""
+    @State private var clearedPasteboard = false
+    #endif
 
     /// Rebuilt whenever the run score or the claimed name changes, so a name
     /// saved on this screen is what the card and its caption use.
@@ -16,7 +24,7 @@ struct DeathView: View {
     var body: some View {
         GeometryReader { geo in
             let tight = geo.size.height < 700
-            ZStack {
+            shareCardProbe(ZStack {
                 LinearGradient(
                     stops: [
                         .init(color: AppTheme.paper.opacity(0.22), location: 0),
@@ -63,9 +71,62 @@ struct DeathView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, tight ? 8 : 16)
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-            }
+            })
         }
     }
+
+    private func shareCardProbe<Content: View>(_ content: Content) -> some View {
+        #if DEBUG
+        content
+            .overlay(alignment: .topLeading) {
+                copiedCardReader
+            }
+            .onAppear {
+                if !clearedPasteboard {
+                    UIPasteboard.general.items = []
+                    clearedPasteboard = true
+                }
+            }
+        #else
+        content
+        #endif
+    }
+
+    #if DEBUG
+    /// Reads the card the share sheet's Copy action placed. The UI test cannot
+    /// see that pasteboard from its own process.
+    private var copiedCardReader: some View {
+        ZStack(alignment: .topLeading) {
+            Button("Read copied card") {
+                Task { await readCopiedCard() }
+            }
+            .font(.system(size: 1))
+            .frame(width: 44, height: 44)
+            .opacity(0.02)
+            .accessibilityIdentifier("readCopiedCard")
+            Text(copiedCard)
+                .font(.system(size: 1))
+                .frame(width: 4, height: 4)
+                .opacity(0.01)
+                .accessibilityIdentifier("copiedCardResult")
+                .accessibilityLabel(copiedCard)
+                .allowsHitTesting(false)
+        }
+    }
+
+    @MainActor
+    private func readCopiedCard() async {
+        let deadline = Date().addingTimeInterval(8)
+        while Date() < deadline {
+            if let payload = await CopiedCardRead.current() {
+                copiedCard = payload
+                return
+            }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        copiedCard = "bytes=0;w=0;h=0;text="
+    }
+    #endif
 
     private func scoreBlock(tight: Bool) -> some View {
         VStack(spacing: tight ? 8 : 16) {
@@ -171,6 +232,60 @@ struct DeathView: View {
         }
     }
 }
+
+#if DEBUG
+private enum CopiedCardRead {
+    static func current() async -> String? {
+        let board = UIPasteboard.general
+        if let png = immediatePNG(board), let line = describe(png, text: board.string) {
+            return line
+        }
+        for provider in board.itemProviders {
+            if let png = await loadPNG(provider), let line = describe(png, text: board.string) {
+                return line
+            }
+        }
+        return nil
+    }
+
+    private static func immediatePNG(_ board: UIPasteboard) -> Data? {
+        if let data = board.data(forPasteboardType: UTType.png.identifier), !data.isEmpty {
+            return data
+        }
+        if let data = board.data(forPasteboardType: "public.png"), !data.isEmpty {
+            return data
+        }
+        return board.image?.pngData()
+    }
+
+    private static func loadPNG(_ provider: NSItemProvider) async -> Data? {
+        let type = UTType.png.identifier
+        if provider.hasItemConformingToTypeIdentifier(type) {
+            return await withCheckedContinuation { continuation in
+                provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+                    continuation.resume(returning: data)
+                }
+            }
+        }
+        if provider.canLoadObject(ofClass: UIImage.self) {
+            return await withCheckedContinuation { continuation in
+                provider.loadObject(ofClass: UIImage.self) { object, _ in
+                    continuation.resume(returning: (object as? UIImage)?.pngData())
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func describe(_ png: Data, text: String?) -> String? {
+        guard png.count > 8_000, let image = UIImage(data: png) else { return nil }
+        let width = Int(image.size.width * image.scale)
+        let height = Int(image.size.height * image.scale)
+        let caption = (text ?? "").replacingOccurrences(of: ";", with: " ")
+        return "bytes=\(png.count);w=\(width);h=\(height);text=\(caption)"
+    }
+}
+#endif
 
 /// Holds the last card so the death screen does not redraw it on every frame.
 private final class ShareCardCache {

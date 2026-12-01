@@ -10,36 +10,11 @@ import XCTest
 /// The test taps when the plane is below the next opening, the same rule
 /// as GlidePilot. After one real clear it only coasts into a collision.
 /// Nothing in that test forces the score.
-private struct CopiedShare: @unchecked Sendable {
+private struct CopiedShare {
     var text: String?
     var pixelWidth = 0
     var pixelHeight = 0
     var byteCount = 0
-}
-
-private final class PasteBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored = CopiedShare()
-    private var finished = false
-
-    func finish(_ value: CopiedShare) {
-        lock.lock()
-        stored = value
-        finished = true
-        lock.unlock()
-    }
-
-    var isFinished: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return finished
-    }
-
-    var value: CopiedShare {
-        lock.lock()
-        defer { lock.unlock() }
-        return stored
-    }
 }
 
 final class PaperGlideScreenshotTests: XCTestCase {
@@ -95,10 +70,16 @@ final class PaperGlideScreenshotTests: XCTestCase {
         XCTAssertNotNil(saveImage, "Save Image was not in the share sheet. Nearby labels: \(nearbyShareLabels(app))")
         XCTAssertTrue(cardPreviewVisible(app), "Share preview did not show the card. Nearby labels: \(nearbyShareLabels(app))")
         save("hook-04-share-sheet")
-        let pasted = copiedSharePayload(app, copy: copy!)
+        if copy!.isHittable {
+            copy!.tap()
+        } else {
+            copy!.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        dismissShareSheet(app)
+        let pasted = copiedSharePayload(app)
         let expected = expectedShareText(app)
-        // Copy now places the PNG card on the pasteboard. The caption is the
-        // share message, not that pasteboard string.
+        // Copy places the PNG on the system pasteboard. The app reads it;
+        // the test process only sees an empty board.
         XCTAssertGreaterThan(pasted.byteCount, 8_000, "Copy did not place the score card image")
         XCTAssertEqual(pasted.pixelWidth, 1080, "copied card width")
         XCTAssertEqual(pasted.pixelHeight, 1350, "copied card height")
@@ -252,59 +233,49 @@ final class PaperGlideScreenshotTests: XCTestCase {
         return "I scored \(score) in Paper Glide"
     }
 
-    /// The runner reads the pasteboard after Copy.
-    /// That read can block on the paste prompt, so it runs off the test thread while this thread taps Allow Paste.
-    private func copiedSharePayload(_ app: XCUIApplication, copy: XCUIElement) -> CopiedShare {
-        UIPasteboard.general.items = []
-        let monitor = addUIInterruptionMonitor(withDescription: "Allow Paste") { alert in
-            let buttons = alert.buttons.allElementsBoundByIndex
-            print("paste prompt: \(alert.label) buttons=\(buttons.map(\.label))")
-            for button in buttons {
-                let label = button.label.lowercased()
-                if label.contains("paste") || label == "allow" {
-                    button.tap()
-                    return true
-                }
-            }
-            return false
-        }
-        defer { removeUIInterruptionMonitor(monitor) }
-        if copy.isHittable {
-            copy.tap()
+    /// The app reads the pasteboard after Copy and publishes the card size.
+    private func copiedSharePayload(_ app: XCUIApplication) -> CopiedShare {
+        let reader = app.buttons["readCopiedCard"]
+        XCTAssertTrue(reader.waitForExistence(timeout: 8))
+        if reader.isHittable {
+            reader.tap()
         } else {
-            copy.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            reader.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
-        let box = PasteBox()
-        DispatchQueue.global(qos: .userInitiated).async {
-            let board = UIPasteboard.general
-            let image = board.image
-            let png = board.data(forPasteboardType: "public.png")
-            var payload = CopiedShare(text: board.string)
-            if let image {
-                payload.pixelWidth = Int(image.size.width * image.scale)
-                payload.pixelHeight = Int(image.size.height * image.scale)
-                payload.byteCount = image.pngData()?.count ?? png?.count ?? 0
-            } else if let png {
-                payload.byteCount = png.count
-                if let image = UIImage(data: png) {
-                    payload.pixelWidth = Int(image.size.width * image.scale)
-                    payload.pixelHeight = Int(image.size.height * image.scale)
-                }
-            }
-            box.finish(payload)
-        }
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let readout = app.staticTexts["copiedCardResult"]
         let deadline = Date().addingTimeInterval(12)
-        while Date() < deadline, !box.isFinished {
+        var label = ""
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        while Date() < deadline {
             for host in [springboard, app] {
-                for name in ["Allow Paste", "Paste"] where host.buttons[name].exists {
-                    print("tapping \(name)")
+                for name in ["Allow Paste", "Paste", "Allow"] where host.buttons[name].exists {
                     host.buttons[name].tap()
                 }
             }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            if readout.exists {
+                label = readout.label
+                if let bytes = payloadField(label, "bytes"), Int(bytes) ?? 0 > 8_000 {
+                    break
+                }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
-        return box.value
+        return CopiedShare(
+            text: payloadField(label, "text"),
+            pixelWidth: Int(payloadField(label, "w") ?? "") ?? 0,
+            pixelHeight: Int(payloadField(label, "h") ?? "") ?? 0,
+            byteCount: Int(payloadField(label, "bytes") ?? "") ?? 0
+        )
+    }
+
+    private func payloadField(_ label: String, _ name: String) -> String? {
+        for part in label.split(separator: ";") {
+            let pieces = part.split(separator: "=", maxSplits: 1).map(String.init)
+            if pieces.count == 2, pieces[0] == name {
+                return pieces[1]
+            }
+        }
+        return nil
     }
 
     private func shareSheetVisible(_ app: XCUIApplication) -> Bool {
