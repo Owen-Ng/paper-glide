@@ -76,11 +76,6 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         if (::model.isInitialized) model.onPause()
     }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus && ::model.isInitialized) model.onPause()
-    }
 }
 
 private fun backEnabled(model: PaperModel): Boolean {

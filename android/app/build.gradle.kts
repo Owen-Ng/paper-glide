@@ -70,6 +70,24 @@ configurations.configureEach {
     }
 }
 
+tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach {
+    doFirst {
+        val sdk = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT") ?: return@doFirst
+        val adb = file("$sdk/platform-tools/adb")
+        if (!adb.exists()) return@doFirst
+        fun adb(vararg args: String): String {
+            val process = ProcessBuilder(listOf(adb.absolutePath) + args).redirectErrorStream(true).start()
+            val text = process.inputStream.bufferedReader().readText()
+            process.waitFor()
+            return text.trim()
+        }
+        val api = adb("shell", "getprop", "ro.build.version.sdk").toIntOrNull() ?: return@doFirst
+        if (api <= 28) {
+            println(adb("shell", "pm", "grant", "com.paperglide.app", "android.permission.WRITE_EXTERNAL_STORAGE"))
+        }
+    }
+}
+
 dependencies {
     implementation(project(":core"))
     val composeBom = platform("androidx.compose:compose-bom:2026.01.00")

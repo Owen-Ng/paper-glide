@@ -170,6 +170,13 @@ struct DeathView: View {
         .padding(.horizontal, tight ? 24 : 48)
     }
 
+    private func rememberedCard(_ png: Data, caption: String) -> Data {
+        #if DEBUG
+        ShareCardOfferLog.remember(png: png, caption: caption)
+        #endif
+        return png
+    }
+
     private func shareLabel(tight: Bool) -> some View {
         Text("Share")
             .font(.system(.title3, design: .rounded).weight(.semibold))
@@ -187,10 +194,7 @@ struct DeathView: View {
             renderedPNG: rendered?.png
         )
         if case .card(let png, let caption) = offer {
-            #if DEBUG
-            ShareCardOfferLog.remember(png: png, caption: caption)
-            #endif
-            let card = ScoreCardPNG(png: png)
+            let card = ScoreCardPNG(png: rememberedCard(png, caption: caption))
             ShareLink(
                 item: card,
                 subject: Text(copy.subject),
