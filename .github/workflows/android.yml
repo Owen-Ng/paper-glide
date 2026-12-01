@@ -214,8 +214,13 @@ jobs:
         working-directory: android
         run: |
           set +e
-          ./gradlew installDebug installDebugAndroidTest --stacktrace
-          status=$?
+          status=1
+          for attempt in 1 2 3; do
+            ./gradlew installDebug installDebugAndroidTest --stacktrace && status=0 && break
+            status=$?
+            echo "Gradle install failed on attempt $attempt"
+            sleep 20
+          done
           if [[ "$status" -ne 0 ]]; then
             exit "$status"
           fi
