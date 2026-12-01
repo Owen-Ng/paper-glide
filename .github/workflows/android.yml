@@ -277,19 +277,29 @@ jobs:
             echo "No Android screenshots to commit."
             exit 0
           fi
-          sha=$(git rev-parse HEAD)
-          mkdir -p "evidence/$sha"
-          find /tmp/android-shots -name '*.png' -type f -exec cp {} "evidence/$sha/" \;
-          {
-            echo "Android emulator screenshots"
-            find "evidence/$sha" -name 'android-*.png' -type f -printf '%f %s\n' | sort
-          } > "evidence/$sha/ANDROID.txt"
+          tested=$(git rev-parse HEAD)
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
-          git add "evidence/$sha"
-          if git diff --cached --quiet; then
-            echo "Screenshots already committed."
-            exit 0
-          fi
-          git commit -m "Add Android emulator screenshots for ${sha} [skip ci]"
-          git push origin "HEAD:${{ github.head_ref }}"
+          branch="${{ github.head_ref }}"
+          for attempt in 1 2 3; do
+            git fetch origin "$branch"
+            git checkout -B evidence-update "origin/$branch"
+            mkdir -p "evidence/$tested"
+            find /tmp/android-shots -name '*.png' -type f -exec cp {} "evidence/$tested/" \;
+            {
+              echo "Android emulator screenshots"
+              find "evidence/$tested" -name 'android-*.png' -type f -printf '%f %s\n' | sort
+            } > "evidence/$tested/ANDROID.txt"
+            git add "evidence/$tested"
+            if git diff --cached --quiet; then
+              echo "Screenshots already committed."
+              exit 0
+            fi
+            git commit -m "Add Android emulator screenshots for ${tested} [skip ci]"
+            if git push origin "HEAD:$branch"; then
+              exit 0
+            fi
+            echo "Screenshot push was not fast-forward (attempt $attempt). Retrying on the new tip."
+            git reset --hard "origin/$branch"
+          done
+          exit 1
