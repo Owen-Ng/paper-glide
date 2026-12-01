@@ -6,9 +6,6 @@ struct DeathView: View {
     @ObservedObject var cloud: CloudModel
     @State private var draft = ""
     @State private var cardCache = ShareCardCache()
-    #if DEBUG
-    @State private var copiedCard = ""
-    #endif
 
     /// Rebuilt whenever the run score or the claimed name changes, so a name
     /// saved on this screen is what the card and its caption use.
@@ -74,39 +71,20 @@ struct DeathView: View {
         #if DEBUG
         content
             .overlay(alignment: .topLeading) {
-                copiedCardReader
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    Text(ShareCardOfferLog.payload)
+                        .font(.system(size: 1))
+                        .frame(width: 4, height: 4)
+                        .opacity(0.01)
+                        .accessibilityIdentifier("copiedCardResult")
+                        .accessibilityLabel(ShareCardOfferLog.payload)
+                        .allowsHitTesting(false)
+                }
             }
         #else
         content
         #endif
     }
-
-    #if DEBUG
-    /// Publishes the PNG handed to the share sheet. The system pasteboard does
-    /// not return that image to the test process, or back to the app, on current iOS.
-    private var copiedCardReader: some View {
-        ZStack(alignment: .topLeading) {
-            Button("Read copied card") {
-                readCopiedCard()
-            }
-            .font(.system(size: 1))
-            .frame(width: 44, height: 44)
-            .opacity(0.02)
-            .accessibilityIdentifier("readCopiedCard")
-            Text(copiedCard)
-                .font(.system(size: 1))
-                .frame(width: 4, height: 4)
-                .opacity(0.01)
-                .accessibilityIdentifier("copiedCardResult")
-                .accessibilityLabel(copiedCard)
-                .allowsHitTesting(false)
-        }
-    }
-
-    private func readCopiedCard() {
-        copiedCard = ShareCardOfferLog.payload
-    }
-    #endif
 
     private func scoreBlock(tight: Bool) -> some View {
         VStack(spacing: tight ? 8 : 16) {
@@ -200,6 +178,9 @@ struct DeathView: View {
             .controlSize(.large)
             .accessibilityIdentifier("shareButton")
             .id(caption)
+            #if DEBUG
+            .background(ShareCardRemember(png: png, caption: caption))
+            #endif
         } else {
             let caption = copy.caption
             ShareLink(item: caption, subject: Text(copy.subject)) {
@@ -214,6 +195,19 @@ struct DeathView: View {
 }
 
 #if DEBUG
+private struct ShareCardRemember: View {
+    var png: Data
+    var caption: String
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onAppear {
+                ShareCardOfferLog.remember(png: png, caption: caption)
+            }
+    }
+}
+
 /// The PNG and caption passed into the system share sheet.
 enum ShareCardOfferLog {
     private static var png = Data()

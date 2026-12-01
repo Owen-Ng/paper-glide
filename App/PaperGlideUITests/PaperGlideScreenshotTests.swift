@@ -83,7 +83,7 @@ final class PaperGlideScreenshotTests: XCTestCase {
         XCTAssertGreaterThan(
             pasted.byteCount,
             8_000,
-            "Share was not given a score card image. payload=\(pasted.text ?? "") bytes=\(pasted.byteCount) file=\(shareCardFile() ?? "missing")"
+            "Share was not given a score card image. readout=\(app.staticTexts["copiedCardResult"].label)"
         )
         XCTAssertEqual(pasted.pixelWidth, 1080, "copied card width")
         XCTAssertEqual(pasted.pixelHeight, 1350, "copied card height")
@@ -237,24 +237,12 @@ final class PaperGlideScreenshotTests: XCTestCase {
         return "I scored \(score) in Paper Glide"
     }
 
-    /// The rendered card is written into the app container when Share is built.
+    /// The death screen publishes the PNG that Share received.
     private func copiedSharePayload(_ app: XCUIApplication) -> CopiedShare {
-        let reader = app.buttons["readCopiedCard"]
-        if reader.waitForExistence(timeout: 3) {
-            if reader.isHittable {
-                reader.tap()
-            } else {
-                reader.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            }
-        }
         let readout = app.staticTexts["copiedCardResult"]
         let deadline = Date().addingTimeInterval(8)
         var label = ""
         while Date() < deadline {
-            if let file = shareCardFile(), payloadBytes(file) > 8_000 {
-                label = file
-                break
-            }
             if readout.exists {
                 label = readout.label
                 if payloadBytes(label) > 8_000 {
@@ -262,9 +250,6 @@ final class PaperGlideScreenshotTests: XCTestCase {
                 }
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-        }
-        if label.isEmpty, let file = shareCardFile() {
-            label = file
         }
         return CopiedShare(
             text: payloadField(label, "text"),
@@ -276,45 +261,6 @@ final class PaperGlideScreenshotTests: XCTestCase {
 
     private func payloadBytes(_ label: String) -> Int {
         Int(payloadField(label, "bytes") ?? "") ?? 0
-    }
-
-    private func shareCardFile() -> String? {
-        let udids = bootedSimulatorIDs()
-        for udid in udids {
-            guard let container = simctl(["get_app_container", udid, "com.paperglide.app", "data"]) else { continue }
-            let url = URL(fileURLWithPath: container).appendingPathComponent("Documents/paper-glide-share-card.txt")
-            if let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty {
-                return text
-            }
-        }
-        return nil
-    }
-
-    private func bootedSimulatorIDs() -> [String] {
-        guard let listing = simctl(["list", "devices", "booted"]) else { return [] }
-        var ids: [String] = []
-        for token in listing.split(whereSeparator: { "()\n ".contains($0) }) {
-            let id = String(token)
-            if id.split(separator: "-").count == 5 {
-                ids.append(id)
-            }
-        }
-        return ids
-    }
-
-    private func simctl(_ arguments: [String]) -> String? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-        process.arguments = ["simctl"] + arguments
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else { return nil }
-        let text = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return (text?.isEmpty == false) ? text : nil
     }
 
     private func payloadField(_ label: String, _ name: String) -> String? {
