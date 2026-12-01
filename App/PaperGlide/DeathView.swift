@@ -222,6 +222,9 @@ enum ShareCardOfferLog {
     static func remember(png: Data, caption: String) {
         self.png = png
         self.caption = caption
+        guard let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let url = folder.appendingPathComponent("paper-glide-share-card.txt")
+        try? payload.write(to: url, atomically: true, encoding: .utf8)
     }
 
     static var payload: String {
