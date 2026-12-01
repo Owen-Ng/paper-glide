@@ -105,7 +105,12 @@ class StartAndBackTest {
         compose.onNodeWithTag("playImmersive").assertIsDisplayed()
         pressAppBack(compose)
         compose.waitUntil(8_000) {
-            compose.onAllNodesWithTag("pausedTitle").fetchSemanticsNodes().isNotEmpty()
+            try {
+                compose.onNodeWithTag("pausedTitle").assertExists()
+                true
+            } catch (_: AssertionError) {
+                false
+            }
         }
         compose.onNodeWithTag("pausedTitle").assertIsDisplayed()
         compose.onNodeWithText("Paused").assertIsDisplayed()

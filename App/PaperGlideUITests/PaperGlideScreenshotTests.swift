@@ -80,7 +80,7 @@ final class PaperGlideScreenshotTests: XCTestCase {
         let expected = expectedShareText(app)
         // Current iOS does not return the sheet's Copy image through the pasteboard.
         // This checks the 1080×1350 PNG the share sheet was given.
-        XCTAssertGreaterThan(pasted.byteCount, 8_000, "Share was not given a score card image")
+        XCTAssertGreaterThan(pasted.byteCount, 8_000, "Share was not given a score card image (\(pasted))")
         XCTAssertEqual(pasted.pixelWidth, 1080, "copied card width")
         XCTAssertEqual(pasted.pixelHeight, 1350, "copied card height")
         if let text = pasted.text, !text.isEmpty {
@@ -264,7 +264,8 @@ final class PaperGlideScreenshotTests: XCTestCase {
         } else {
             reader.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
-        let readout = app.staticTexts["copiedCardResult"]
+        let readout = app.descendants(matching: .any)["copiedCardResult"]
+        let share = app.buttons["shareButton"]
         let deadline = Date().addingTimeInterval(12)
         var label = ""
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -274,12 +275,12 @@ final class PaperGlideScreenshotTests: XCTestCase {
                     host.buttons[name].tap()
                 }
             }
-            if readout.exists {
-                label = readout.label
-                if let bytes = payloadField(label, "bytes"), Int(bytes) ?? 0 > 8_000 {
-                    break
-                }
+            let candidates = [readout.label, share.value as? String ?? ""]
+            if let ready = candidates.first(where: { (Int(payloadField($0, "bytes") ?? "") ?? 0) > 8_000 }) {
+                label = ready
+                break
             }
+            label = candidates.first(where: { !$0.isEmpty }) ?? label
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
         return CopiedShare(

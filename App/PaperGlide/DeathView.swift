@@ -93,10 +93,9 @@ struct DeathView: View {
             .frame(width: 44, height: 44)
             .opacity(0.02)
             .accessibilityIdentifier("readCopiedCard")
-            Text(copiedCard)
-                .font(.system(size: 1))
-                .frame(width: 4, height: 4)
-                .opacity(0.01)
+            Color.clear
+                .frame(width: 44, height: 44)
+                .accessibilityElement()
                 .accessibilityIdentifier("copiedCardResult")
                 .accessibilityLabel(copiedCard)
                 .allowsHitTesting(false)
@@ -206,6 +205,10 @@ struct DeathView: View {
             .buttonStyle(.bordered)
             .controlSize(.large)
             .accessibilityIdentifier("shareButton")
+            #if DEBUG
+            .accessibilityValue(copiedCard)
+            .onAppear { copiedCard = ShareCardOfferLog.payload }
+            #endif
             .id(caption)
         } else {
             let caption = copy.caption
