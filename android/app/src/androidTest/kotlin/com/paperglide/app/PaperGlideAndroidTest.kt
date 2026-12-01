@@ -42,6 +42,15 @@ private fun streamOf(intent: Intent): android.net.Uri? =
     if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
     else intent.getParcelableExtra(Intent.EXTRA_STREAM)
 
+private fun pressAppBack(
+    rule: androidx.compose.ui.test.junit4.AndroidComposeTestRule<out TestRule, MainActivity>,
+) {
+    rule.runOnUiThread {
+        rule.activity.onBackPressedDispatcher.onBackPressed()
+    }
+    rule.waitForIdle()
+}
+
 private fun profile(): String =
     InstrumentationRegistry.getArguments().getString("profile") ?: "device"
 
@@ -94,10 +103,10 @@ class StartAndBackTest {
     @Test fun playBackPausesAndBackResumes() {
         compose.onNodeWithTag("playButton").performClick()
         compose.onNodeWithTag("playImmersive").assertIsDisplayed()
-        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        pressAppBack(compose)
         compose.onNodeWithTag("pausedTitle").assertIsDisplayed()
         compose.onNodeWithText("Paused").assertIsDisplayed()
-        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        pressAppBack(compose)
         compose.onNodeWithTag("pausedTitle").assertDoesNotExist()
         shot("play-pause")
     }
@@ -105,7 +114,7 @@ class StartAndBackTest {
     @Test fun reportBackWithTextAsksToDiscard() {
         compose.onNodeWithTag("reportButton").performClick()
         compose.onNodeWithTag("reportText").performTextInput("the sky tore")
-        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        pressAppBack(compose)
         compose.onNodeWithText("Discard report?").assertIsDisplayed()
         compose.onNodeWithTag("keepEditing").performClick()
         compose.onNodeWithTag("reportSheet").assertIsDisplayed()
@@ -114,7 +123,8 @@ class StartAndBackTest {
 
     @Test fun emptyReportBackCloses() {
         compose.onNodeWithTag("reportButton").performClick()
-        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        pressAppBack(compose)
+        compose.onNodeWithText("Discard report?").assertDoesNotExist()
         compose.onNodeWithTag("reportSheet").assertDoesNotExist()
     }
 
@@ -122,7 +132,7 @@ class StartAndBackTest {
         compose.onNodeWithTag("deleteDataButton").performClick()
         compose.onNodeWithText("Delete your data?").assertIsDisplayed()
         compose.onNodeWithText(com.paperglide.core.DeleteCopy.body).assertIsDisplayed()
-        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        pressAppBack(compose)
         compose.onNodeWithText("Delete your data?").assertDoesNotExist()
         compose.onNodeWithTag("startBestScore").assertIsDisplayed()
         compose.onNodeWithTag("deleteDataButton").performClick()
@@ -152,7 +162,9 @@ class DeathLayoutTest {
         compose.onNodeWithTag("deathSyncNote").assertIsDisplayed()
         compose.onNodeWithTag("nameHelper").assertIsDisplayed()
         shot("death-worst")
-        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        pressAppBack(compose)
+        compose.onNodeWithTag("nameCard").assertDoesNotExist()
+        pressAppBack(compose)
         compose.onNodeWithTag("playButton").assertIsDisplayed()
         compose.onNodeWithTag("retryButton").assertDoesNotExist()
     }
@@ -169,7 +181,7 @@ class DeathLayoutTest {
 
     @Test fun nameCardBackDropsTheDraft() {
         compose.onNodeWithTag("nameField").performTextInput("temp_name")
-        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        pressAppBack(compose)
         compose.onNodeWithTag("nameCard").assertDoesNotExist()
         compose.onNodeWithText("temp_name").assertDoesNotExist()
     }
@@ -189,11 +201,12 @@ class DeathLayoutTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val png = ShareCards.png(ShareCards.render(com.paperglide.core.ShareCard.copy(4, null))!!)
         if (Build.VERSION.SDK_INT <= 28) {
-            InstrumentationRegistry.getInstrumentation().uiAutomation
+            val grant = InstrumentationRegistry.getInstrumentation().uiAutomation
                 .executeShellCommand("pm grant ${context.packageName} android.permission.WRITE_EXTERNAL_STORAGE")
-                .close()
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(grant).bufferedReader().readText()
         }
-        assertTrue(Sharing.save(context, png, 4))
+        val saved = Sharing.save(context, png, 4)
+        assertTrue("save failed on API ${Build.VERSION.SDK_INT}: ${Sharing.lastError}", saved)
         shot("share")
     }
 }
@@ -222,6 +235,7 @@ class DeleteSuccessTest {
 class ShareCardPixelTest {
     @Test fun fourCasesStayNearTheIosGolden() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
         AppContext.holder = context
         ShareCards.forceFail = false
         val cases = listOf(
@@ -234,7 +248,7 @@ class ShareCardPixelTest {
             assertNotNull(rendered)
             assertEquals(1080, rendered!!.width)
             assertEquals(1350, rendered.height)
-            val golden = context.assets.open("golden/$file").use { BitmapFactory.decodeStream(it) }
+            val golden = assets.open("golden/$file").use { BitmapFactory.decodeStream(it) }
             val mae = meanError(rendered, golden)
             assertTrue("$file mae=${mae.first} within=${mae.second}", mae.first <= 18.0 && mae.second >= 0.80)
             golden.recycle()

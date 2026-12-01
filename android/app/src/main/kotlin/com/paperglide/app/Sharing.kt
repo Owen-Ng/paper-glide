@@ -93,10 +93,13 @@ object Sharing {
         return chooser
     }
 
+    @Volatile var lastError: String? = null
+
     fun save(context: Context, png: ByteArray, score: Int): Boolean {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val name = "paperglide_${score}_$stamp.png"
         return try {
+            lastError = null
             if (Build.VERSION.SDK_INT >= 29) {
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, name)
@@ -105,22 +108,35 @@ object Sharing {
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
                 val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: return false
-                context.contentResolver.openOutputStream(uri)?.use { it.write(png) } ?: return false
+                if (uri == null) {
+                    lastError = "MediaStore insert returned null"
+                    return false
+                }
+                val stream = context.contentResolver.openOutputStream(uri)
+                if (stream == null) {
+                    lastError = "MediaStore openOutputStream returned null for $uri"
+                    return false
+                }
+                stream.use { it.write(png) }
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 context.contentResolver.update(uri, values, null, null)
                 true
             } else {
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Paper Glide")
-                if (!dir.exists() && !dir.mkdirs()) return false
+                val pictures = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+                val dir = File(pictures, "Paper Glide")
+                if (!dir.exists() && !dir.mkdirs()) {
+                    lastError = "mkdirs failed for ${dir.absolutePath} (pictures=${pictures?.absolutePath}, canWrite=${pictures?.canWrite()})"
+                    return false
+                }
                 val file = File(dir, name)
                 FileOutputStream(file).use { it.write(png) }
                 val scan = Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(file))
                 context.sendBroadcast(scan)
                 true
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            lastError = error.toString()
             false
         }
     }

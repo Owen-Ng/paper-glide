@@ -169,7 +169,9 @@ jobs:
             "hw.lcd.width=${{ matrix.width }}" \
             "hw.mainKeys=no" \
             "hw.ramSize=2048" \
+            "hw.sdCard=yes" \
             "image.sysdir.1=${image}/" \
+            "sdcard.size=512M" \
             "showDeviceFrame=no" \
             "skin.dynamic=yes" \
             "tag.display=Google APIs" \
