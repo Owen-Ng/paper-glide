@@ -152,7 +152,7 @@ struct StartView: View {
                     }
                     .allowsHitTesting(false)
                     .task(id: toast.text) {
-                        try? await Task.sleep(nanoseconds: 2_500_000_000)
+                        try? await Task.sleep(nanoseconds: 6_000_000_000)
                         self.toast = nil
                     }
                 }

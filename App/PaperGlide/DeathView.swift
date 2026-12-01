@@ -6,6 +6,9 @@ struct DeathView: View {
     @ObservedObject var cloud: CloudModel
     @State private var draft = ""
     @State private var cardCache = ShareCardCache()
+    #if DEBUG
+    @State private var sharePayload = "bytes=0;w=0;h=0;text="
+    #endif
 
     /// Rebuilt whenever the run score or the claimed name changes, so a name
     /// saved on this screen is what the card and its caption use.
@@ -71,15 +74,13 @@ struct DeathView: View {
         #if DEBUG
         content
             .overlay(alignment: .topLeading) {
-                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    Text(ShareCardOfferLog.payload)
-                        .font(.system(size: 1))
-                        .frame(width: 4, height: 4)
-                        .opacity(0.01)
-                        .accessibilityIdentifier("copiedCardResult")
-                        .accessibilityLabel(ShareCardOfferLog.payload)
-                        .allowsHitTesting(false)
-                }
+                Text(sharePayload)
+                    .font(.system(size: 1))
+                    .frame(width: 4, height: 4)
+                    .opacity(0.01)
+                    .accessibilityIdentifier("copiedCardResult")
+                    .accessibilityLabel(sharePayload)
+                    .allowsHitTesting(false)
             }
         #else
         content
@@ -179,7 +180,7 @@ struct DeathView: View {
             .accessibilityIdentifier("shareButton")
             .id(caption)
             #if DEBUG
-            .background(ShareCardRemember(png: png, caption: caption))
+            .background(ShareCardRemember(png: png, caption: caption, payload: $sharePayload))
             #endif
         } else {
             let caption = copy.caption
@@ -198,12 +199,14 @@ struct DeathView: View {
 private struct ShareCardRemember: View {
     var png: Data
     var caption: String
+    @Binding var payload: String
 
     var body: some View {
         Color.clear
             .frame(width: 0, height: 0)
             .onAppear {
                 ShareCardOfferLog.remember(png: png, caption: caption)
+                payload = ShareCardOfferLog.payload
             }
     }
 }

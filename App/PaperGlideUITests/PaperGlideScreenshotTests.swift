@@ -379,6 +379,7 @@ final class PaperGlideScreenshotTests: XCTestCase {
     }
 
     private func save(_ name: String) {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
         let screenshot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
