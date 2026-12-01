@@ -214,8 +214,18 @@ jobs:
         working-directory: android
         run: |
           set +e
-          ./gradlew connectedDebugAndroidTest --stacktrace \
-            -Pandroid.testInstrumentationRunnerArguments.profile=${{ matrix.profile }}
+          ./gradlew installDebug installDebugAndroidTest --stacktrace
+          status=$?
+          if [[ "$status" -ne 0 ]]; then
+            exit "$status"
+          fi
+          api=$("$ANDROID_HOME/platform-tools/adb" shell getprop ro.build.version.sdk | tr -d '\r')
+          if [[ "$api" -le 28 ]]; then
+            "$ANDROID_HOME/platform-tools/adb" shell pm grant com.paperglide.app android.permission.WRITE_EXTERNAL_STORAGE
+          fi
+          "$ANDROID_HOME/platform-tools/adb" shell am instrument -w \
+            -e profile "${{ matrix.profile }}" \
+            com.paperglide.app.test/androidx.test.runner.AndroidJUnitRunner
           status=$?
           echo "---- instrumentation results ----"
           find app/build/outputs/androidTest-results -name '*.xml' -print -exec cat {} \;
