@@ -187,9 +187,6 @@ struct DeathView: View {
             renderedPNG: rendered?.png
         )
         if case .card(let png, let caption) = offer {
-            #if DEBUG
-            ShareCardOfferLog.remember(png: png, caption: caption)
-            #endif
             let card = ScoreCardPNG(png: png)
             ShareLink(
                 item: card,
@@ -252,9 +249,15 @@ private final class ShareCardCache {
 
     func card(for copy: ShareCardCopy) -> RenderedShareCard? {
         let key = "\(copy.scoreText)\u{1f}\(copy.scoredLine)"
-        if self.key == key { return rendered }
-        rendered = ShareCardRenderer.render(copy)
-        self.key = key
+        if self.key != key {
+            rendered = ShareCardRenderer.render(copy)
+            self.key = key
+        }
+        #if DEBUG
+        if let png = rendered?.png {
+            ShareCardOfferLog.remember(png: png, caption: copy.caption)
+        }
+        #endif
         return rendered
     }
 }
