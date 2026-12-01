@@ -220,13 +220,19 @@ jobs:
             exit "$status"
           fi
           api=$("$ANDROID_HOME/platform-tools/adb" shell getprop ro.build.version.sdk | tr -d '\r')
+          adb="$ANDROID_HOME/platform-tools/adb"
           if [[ "$api" -le 28 ]]; then
-            "$ANDROID_HOME/platform-tools/adb" shell pm grant com.paperglide.app android.permission.WRITE_EXTERNAL_STORAGE
+            "$adb" shell pm grant com.paperglide.app android.permission.WRITE_EXTERNAL_STORAGE
+            "$adb" shell "mkdir -p '/sdcard/Pictures/Paper Glide' && chmod 777 /sdcard /sdcard/Pictures '/sdcard/Pictures/Paper Glide'"
           fi
-          "$ANDROID_HOME/platform-tools/adb" shell am instrument -w \
+          instrument=$("$adb" shell am instrument -w \
             -e profile "${{ matrix.profile }}" \
-            com.paperglide.app.test/androidx.test.runner.AndroidJUnitRunner
+            com.paperglide.app.test/androidx.test.runner.AndroidJUnitRunner 2>&1)
           status=$?
+          printf '%s\n' "$instrument"
+          if printf '%s\n' "$instrument" | grep -q "FAILURES!!!"; then
+            status=1
+          fi
           echo "---- instrumentation results ----"
           find app/build/outputs/androidTest-results -name '*.xml' -print -exec cat {} \;
           echo "---- logcat ----"

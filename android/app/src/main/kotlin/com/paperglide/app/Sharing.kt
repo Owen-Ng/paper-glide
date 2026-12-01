@@ -123,16 +123,33 @@ object Sharing {
                 context.contentResolver.update(uri, values, null, null)
                 true
             } else {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.TITLE, name)
+                }
                 val pictures = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
                 val dir = File(pictures, "Paper Glide")
-                if (!dir.exists() && !dir.mkdirs()) {
-                    lastError = "mkdirs failed for ${dir.absolutePath} (pictures=${pictures?.absolutePath}, canWrite=${pictures?.canWrite()})"
+                val file = File(dir, name)
+                if ((dir.exists() || dir.mkdirs()) && dir.canWrite()) {
+                    FileOutputStream(file).use { it.write(png) }
+                    @Suppress("DEPRECATION")
+                    values.put(MediaStore.Images.Media.DATA, file.absolutePath)
+                    context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    context.sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(file)))
+                    return true
+                }
+                val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                if (uri == null) {
+                    lastError = "MediaStore insert returned null (pictures canWrite=${pictures?.canWrite()})"
                     return false
                 }
-                val file = File(dir, name)
-                FileOutputStream(file).use { it.write(png) }
-                val scan = Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(file))
-                context.sendBroadcast(scan)
+                val stream = context.contentResolver.openOutputStream(uri)
+                if (stream == null) {
+                    lastError = "MediaStore openOutputStream returned null for $uri"
+                    return false
+                }
+                stream.use { it.write(png) }
                 true
             }
         } catch (error: Exception) {
