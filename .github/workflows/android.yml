@@ -137,13 +137,26 @@ jobs:
       - name: Create the virtual device
         run: |
           set -euo pipefail
+          avd="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          "$avd" list device -c
+          device=$("$avd" list device -c | head -n 1 | awk '{print $1}')
+          if [[ -z "$device" ]]; then
+            echo "avdmanager listed no hardware profiles"
+            exit 1
+          fi
+          echo "Creating AVD paper on device $device"
           set +o pipefail
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+          echo no | "$avd" create avd \
             --name paper \
             --package "system-images;android-${{ matrix.api }};google_apis;x86_64" \
+            --device "$device" \
             --force
           set -o pipefail
           CFG="$HOME/.android/avd/paper.avd/config.ini"
+          if [[ ! -f "$CFG" ]]; then
+            echo "AVD config was not written"
+            exit 1
+          fi
           {
             echo "hw.lcd.width=${{ matrix.width }}"
             echo "hw.lcd.height=${{ matrix.height }}"
