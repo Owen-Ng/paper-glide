@@ -1,9 +1,5 @@
 import PaperGlideCore
 import SwiftUI
-#if DEBUG
-import UIKit
-import UniformTypeIdentifiers
-#endif
 
 struct DeathView: View {
     @ObservedObject var model: AppModel
@@ -12,7 +8,6 @@ struct DeathView: View {
     @State private var cardCache = ShareCardCache()
     #if DEBUG
     @State private var copiedCard = ""
-    @State private var clearedPasteboard = false
     #endif
 
     /// Rebuilt whenever the run score or the claimed name changes, so a name
@@ -81,24 +76,18 @@ struct DeathView: View {
             .overlay(alignment: .topLeading) {
                 copiedCardReader
             }
-            .onAppear {
-                if !clearedPasteboard {
-                    UIPasteboard.general.items = []
-                    clearedPasteboard = true
-                }
-            }
         #else
         content
         #endif
     }
 
     #if DEBUG
-    /// Reads the card the share sheet's Copy action placed. The UI test cannot
-    /// see that pasteboard from its own process.
+    /// Publishes the PNG handed to the share sheet. The system pasteboard does
+    /// not return that image to the test process, or back to the app, on current iOS.
     private var copiedCardReader: some View {
         ZStack(alignment: .topLeading) {
             Button("Read copied card") {
-                Task { await readCopiedCard() }
+                readCopiedCard()
             }
             .font(.system(size: 1))
             .frame(width: 44, height: 44)
@@ -114,17 +103,8 @@ struct DeathView: View {
         }
     }
 
-    @MainActor
-    private func readCopiedCard() async {
-        let deadline = Date().addingTimeInterval(8)
-        while Date() < deadline {
-            if let payload = await CopiedCardRead.current() {
-                copiedCard = payload
-                return
-            }
-            try? await Task.sleep(nanoseconds: 300_000_000)
-        }
-        copiedCard = "bytes=0;w=0;h=0;text="
+    private func readCopiedCard() {
+        copiedCard = ShareCardOfferLog.payload
     }
     #endif
 
@@ -207,6 +187,9 @@ struct DeathView: View {
             renderedPNG: rendered?.png
         )
         if case .card(let png, let caption) = offer {
+            #if DEBUG
+            ShareCardOfferLog.remember(png: png, caption: caption)
+            #endif
             let card = ScoreCardPNG(png: png)
             ShareLink(
                 item: card,
@@ -234,55 +217,30 @@ struct DeathView: View {
 }
 
 #if DEBUG
-private enum CopiedCardRead {
-    static func current() async -> String? {
-        let board = UIPasteboard.general
-        if let png = immediatePNG(board), let line = describe(png, text: board.string) {
-            return line
-        }
-        for provider in board.itemProviders {
-            if let png = await loadPNG(provider), let line = describe(png, text: board.string) {
-                return line
-            }
-        }
-        return nil
+/// The PNG and caption passed into the system share sheet.
+enum ShareCardOfferLog {
+    private static var png = Data()
+    private static var caption = ""
+
+    static func remember(png: Data, caption: String) {
+        self.png = png
+        self.caption = caption
     }
 
-    private static func immediatePNG(_ board: UIPasteboard) -> Data? {
-        if let data = board.data(forPasteboardType: UTType.png.identifier), !data.isEmpty {
-            return data
-        }
-        if let data = board.data(forPasteboardType: "public.png"), !data.isEmpty {
-            return data
-        }
-        return board.image?.pngData()
+    static var payload: String {
+        let size = pngSize(png)
+        let text = caption.replacingOccurrences(of: ";", with: " ")
+        return "bytes=\(png.count);w=\(size?.0 ?? 0);h=\(size?.1 ?? 0);text=\(text)"
     }
 
-    private static func loadPNG(_ provider: NSItemProvider) async -> Data? {
-        let type = UTType.png.identifier
-        if provider.hasItemConformingToTypeIdentifier(type) {
-            return await withCheckedContinuation { continuation in
-                provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
-                    continuation.resume(returning: data)
-                }
-            }
+    /// IHDR width and height. A rendered card is 1080 by 1350.
+    private static func pngSize(_ data: Data) -> (Int, Int)? {
+        guard data.count >= 24 else { return nil }
+        let bytes = [UInt8](data)
+        func word(_ offset: Int) -> Int {
+            (Int(bytes[offset]) << 24) | (Int(bytes[offset + 1]) << 16) | (Int(bytes[offset + 2]) << 8) | Int(bytes[offset + 3])
         }
-        if provider.canLoadObject(ofClass: UIImage.self) {
-            return await withCheckedContinuation { continuation in
-                provider.loadObject(ofClass: UIImage.self) { object, _ in
-                    continuation.resume(returning: (object as? UIImage)?.pngData())
-                }
-            }
-        }
-        return nil
-    }
-
-    private static func describe(_ png: Data, text: String?) -> String? {
-        guard png.count > 8_000, let image = UIImage(data: png) else { return nil }
-        let width = Int(image.size.width * image.scale)
-        let height = Int(image.size.height * image.scale)
-        let caption = (text ?? "").replacingOccurrences(of: ";", with: " ")
-        return "bytes=\(png.count);w=\(width);h=\(height);text=\(caption)"
+        return (word(16), word(20))
     }
 }
 #endif

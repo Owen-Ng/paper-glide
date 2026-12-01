@@ -78,9 +78,9 @@ final class PaperGlideScreenshotTests: XCTestCase {
         dismissShareSheet(app)
         let pasted = copiedSharePayload(app)
         let expected = expectedShareText(app)
-        // Copy places the PNG on the system pasteboard. The app reads it;
-        // the test process only sees an empty board.
-        XCTAssertGreaterThan(pasted.byteCount, 8_000, "Copy did not place the score card image")
+        // Current iOS does not return the sheet's Copy image through the pasteboard.
+        // This checks the 1080×1350 PNG the share sheet was given.
+        XCTAssertGreaterThan(pasted.byteCount, 8_000, "Share was not given a score card image")
         XCTAssertEqual(pasted.pixelWidth, 1080, "copied card width")
         XCTAssertEqual(pasted.pixelHeight, 1350, "copied card height")
         if let text = pasted.text, !text.isEmpty {
