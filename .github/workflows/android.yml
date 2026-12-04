@@ -263,30 +263,43 @@ jobs:
             "$adb" shell "mkdir -p '/sdcard/Pictures/Paper Glide' && chmod 777 /sdcard /sdcard/Pictures '/sdcard/Pictures/Paper Glide'"
           fi
           mkdir -p app/build/outputs/androidTest-results/connected/debug
-          instrument=$("$adb" shell am instrument -w \
-            -e profile "${{ matrix.profile }}" \
-            com.paperglide.app.test/androidx.test.runner.AndroidJUnitRunner 2>&1)
-          status=$?
-          printf '%s\n' "$instrument" | tee /tmp/instrument.txt
+          run_suite() {
+            "$adb" shell am instrument -w \
+              -e profile "${{ matrix.profile }}" \
+              "$@" \
+              com.paperglide.app.test/androidx.test.runner.AndroidJUnitRunner 2>&1
+          }
+          # Denial must run before any test grants storage. Revoking later kills the process.
+          if [[ "$api" -le 28 ]]; then
+            run_suite -e class com.paperglide.app.SaveDenialTest | tee /tmp/instrument-denial.txt
+            denial_status=${PIPESTATUS[0]}
+            run_suite -e notClass com.paperglide.app.SaveDenialTest | tee /tmp/instrument-rest.txt
+            rest_status=${PIPESTATUS[0]}
+            cat /tmp/instrument-denial.txt /tmp/instrument-rest.txt > /tmp/instrument.txt
+          else
+            denial_status=0
+            run_suite | tee /tmp/instrument.txt
+            rest_status=${PIPESTATUS[0]}
+          fi
+          status=0
+          if [[ "$denial_status" -ne 0 || "$rest_status" -ne 0 ]]; then status=1; fi
           python3 - "$status" /tmp/instrument.txt << 'PY'
           import re, sys
           text = open(sys.argv[2], encoding="utf-8", errors="replace").read()
           shell = int(sys.argv[1])
-          ok = re.search(r"OK \((\d+) tests\)", text)
-          failed = re.search(r"Tests run: (\d+),  Failures: (\d+)", text)
-          finished = re.search(r"run finished: (\d+) tests, (\d+) failed", text)
-          code = re.search(r"INSTRUMENTATION_CODE: (-?\d+)", text)
-          crashed = "Process crashed" in text
-          count = int(ok.group(1)) if ok else (int(failed.group(1)) if failed else 0)
-          failures = 0 if ok else (int(failed.group(2)) if failed else -1)
-          if finished and int(finished.group(2)) > 0:
-              failures = int(finished.group(2))
-          if code and int(code.group(1)) != 0:
+          oks = [int(n) for n in re.findall(r"OK \((\d+) tests\)", text)]
+          failed_runs = [(int(n), int(f)) for n, f in re.findall(r"Tests run: (\d+),  Failures: (\d+)", text)]
+          finished = [(int(n), int(f)) for n, f in re.findall(r"run finished: (\d+) tests, (\d+) failed", text)]
+          codes = [int(n) for n in re.findall(r"INSTRUMENTATION_CODE: (-?\d+)", text)]
+          crashes = text.count("Process crashed")
+          count = sum(oks) + sum(n for n, _ in failed_runs)
+          failures = sum(f for _, f in failed_runs) + sum(f for _, f in finished)
+          if any(code != 0 for code in codes):
+              failures += sum(1 for code in codes if code != 0)
+          if crashes:
+              failures += crashes
+          if not oks and not failed_runs:
               failures = max(failures, 1)
-          if crashed and not ok:
-              failures = max(failures, 1)
-          if not ok and failures < 0:
-              failures = 1
           xml = f"""<?xml version='1.0' encoding='UTF-8' ?>
           <testsuites tests='{count}' failures='{max(failures,0)}'>
             <testsuite name='android' tests='{count}' failures='{max(failures,0)}'/>
