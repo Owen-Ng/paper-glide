@@ -192,7 +192,6 @@ struct StartView: View {
             .background(AppTheme.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.horizontal, 28)
         }
-        .accessibilityIdentifier("deleteProgressOverlay")
     }
 
     private var reportButton: some View {

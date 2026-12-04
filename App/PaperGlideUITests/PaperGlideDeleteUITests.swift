@@ -52,8 +52,11 @@ final class PaperGlideDeleteUITests: XCTestCase {
         let progress = success.staticTexts.matching(NSPredicate(format: "label == %@", "Deleting...")).firstMatch
         XCTAssertTrue(progress.waitForExistence(timeout: 6))
         XCTAssertEqual(progress.label, "Deleting...")
-        XCTAssertFalse(success.buttons["deleteCancel"].isEnabled)
-        XCTAssertFalse(success.buttons["deleteConfirm"].isEnabled)
+        let cancel = success.buttons["Cancel"]
+        let confirm = success.buttons["Delete"]
+        XCTAssertTrue(cancel.exists)
+        XCTAssertFalse(cancel.isEnabled)
+        XCTAssertFalse(confirm.isEnabled)
         save(success, "delete-deleting")
         let done = success.staticTexts["deleteToast"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
