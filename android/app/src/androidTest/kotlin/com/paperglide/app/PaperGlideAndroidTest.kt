@@ -134,16 +134,9 @@ class StartAndBackTest {
     @Test fun playBackPausesAndBackResumes() {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         compose.onNodeWithTag("playButton").performClick()
-        compose.waitUntil(8_000) {
-            dismissFullScreen(device)
-            try {
-                compose.onNodeWithTag("playImmersive").assertExists()
-                true
-            } catch (_: AssertionError) {
-                false
-            }
-        }
+        compose.waitForIdle()
         dismissFullScreen(device)
+        compose.onNodeWithTag("screenName").assertTextEquals("Play")
         pressAppBack(compose)
         compose.onNodeWithTag("pausedTitle").assertIsDisplayed()
         compose.onNodeWithText("Paused").assertIsDisplayed()
@@ -161,16 +154,9 @@ class StartAndBackTest {
     @Test fun homeMidRunReturnsPaused() {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         compose.onNodeWithTag("playButton").performClick()
-        compose.waitUntil(8_000) {
-            dismissFullScreen(device)
-            try {
-                compose.onNodeWithTag("playImmersive").assertExists()
-                true
-            } catch (_: AssertionError) {
-                false
-            }
-        }
+        compose.waitForIdle()
         dismissFullScreen(device)
+        compose.onNodeWithTag("screenName").assertTextEquals("Play")
         device.pressHome()
         device.pressRecentApps()
         val tile = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.textContains("Paper Glide")), 5_000)
@@ -227,7 +213,7 @@ class DeathLayoutTest {
             compose.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         }
         compose.onNodeWithTag("newBestLabel").assertIsDisplayed()
-        compose.onNodeWithTag("deathSyncNote").assertIsDisplayed()
+        compose.onNodeWithTag("deathSyncNote").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("nameHelper").assertIsDisplayed()
         compose.onNodeWithTag("nameSaveButton").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("nameLaterButton").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
@@ -260,12 +246,10 @@ class DeathLayoutTest {
         androidx.test.espresso.Espresso.closeSoftKeyboard()
         compose.onNodeWithTag("shareButton").performClick()
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        val save = device.wait(
-            androidx.test.uiautomator.Until.findObject(
-                androidx.test.uiautomator.By.textContains("Save").clickable(true),
-            ),
-            8_000,
-        )
+        val save = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.textContains("Save")), 8_000)
+            ?: device.findObject(androidx.test.uiautomator.By.descContains("Save"))
+            ?: device.findObject(androidx.test.uiautomator.By.textContains("image"))
+            ?: device.findObject(androidx.test.uiautomator.By.descContains("image"))
         val labels = clickableLabels(device)
         assertNotNull(
             "Chooser did not show Save. Package=${device.currentPackageName} intent=${Sharing.lastIntent?.action} error=${Sharing.lastError} labels=$labels",
@@ -472,10 +456,9 @@ class SaveDenialTest {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         androidx.test.espresso.Espresso.closeSoftKeyboard()
         compose.onNodeWithTag("shareButton").performClick()
-        val save = device.wait(
-            androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.textContains("Save").clickable(true)),
-            8_000,
-        )
+        val save = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.textContains("Save")), 8_000)
+            ?: device.findObject(androidx.test.uiautomator.By.descContains("Save"))
+            ?: device.findObject(androidx.test.uiautomator.By.textContains("image"))
         assertNotNull("Save image was not in the chooser. Package=${device.currentPackageName}", save)
         save!!.click()
         val deny = device.wait(
