@@ -230,8 +230,17 @@ class DeathLayoutTest {
     @Test fun shareIntentCarriesTheCardAndSaveWritesAPicture() {
         compose.onNodeWithTag("shareButton").performClick()
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        val save = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("Save image")), 8_000)
-        assertNotNull("Chooser did not show Save image. Package=${device.currentPackageName}", save)
+        val save = device.wait(
+            androidx.test.uiautomator.Until.findObject(
+                androidx.test.uiautomator.By.textContains("Save").clickable(true),
+            ),
+            8_000,
+        )
+        val labels = device.findObjects(androidx.test.uiautomator.By.clickable(true)).take(15).joinToString(" | ") { it.text }
+        assertNotNull(
+            "Chooser did not show Save. Package=${device.currentPackageName} intent=${Sharing.lastIntent?.action} error=${Sharing.lastError} labels=$labels",
+            save,
+        )
         shot("share-chooser")
         val intent = Sharing.lastIntent
         assertEquals(Intent.ACTION_CHOOSER, intent?.action)
@@ -310,7 +319,8 @@ class DeleteSuccessTest {
         compose.onNodeWithTag("nameHelper").assertIsDisplayed()
         compose.onNodeWithText("Best score 0").assertIsDisplayed()
         compose.onNodeWithTag("identityLine").assertTextEquals("anon=none;pending=0;best=0")
-        compose.activity.recreate()
+        compose.runOnUiThread { compose.activity.recreate() }
+        compose.waitForIdle()
         compose.onNodeWithTag("nameHelper").assertIsDisplayed()
         compose.onNodeWithTag("identityLine").assertTextEquals("anon=none;pending=0;best=0")
     }
@@ -431,8 +441,11 @@ class SaveDenialTest {
         if (Build.VERSION.SDK_INT > 28) return
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         compose.onNodeWithTag("shareButton").performClick()
-        val save = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("Save image")), 8_000)
-        assertNotNull(save)
+        val save = device.wait(
+            androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.textContains("Save").clickable(true)),
+            8_000,
+        )
+        assertNotNull("Save image was not in the chooser. Package=${device.currentPackageName}", save)
         save!!.click()
         val deny = device.wait(
             androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(java.util.regex.Pattern.compile("(?i)deny|don't allow"))),

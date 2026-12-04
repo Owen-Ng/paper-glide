@@ -204,7 +204,7 @@ private fun DeathScreen(model: PaperModel) {
             .padding(horizontal = 16.dp, vertical = if (tight) 4.dp else 8.dp)
             .testTag("deathScreen"),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 8.dp),
     ) {
         Text("The glide is over", color = Ink, fontFamily = Fraunces, fontWeight = FontWeight.SemiBold, fontSize = if (tight) 24.sp else 32.sp, textAlign = TextAlign.Center)
         Text("${model.score}", color = Ink, fontFamily = Fraunces, fontSize = if (tight) 36.sp else 52.sp, modifier = Modifier.testTag("deathScore"))
@@ -223,7 +223,7 @@ private fun DeathScreen(model: PaperModel) {
         SecondaryButton("Home", "homeButton") { model.home() }
         SecondaryButton("Leaderboard", "deathLeaderboardButton") { model.openBoards(Screen.Death) }
         model.deathNote?.let {
-            Text(it, color = Ink.copy(alpha = 0.7f), fontFamily = Nunito, modifier = Modifier.testTag("deathSyncNote"))
+            Text(it, color = Ink.copy(alpha = 0.7f), fontFamily = Nunito, fontSize = if (tight) 12.sp else 14.sp, maxLines = 2, modifier = Modifier.testTag("deathSyncNote"))
         }
         if (model.showName) NameCard(model, later = true)
     }
@@ -269,7 +269,7 @@ private fun NameCard(model: PaperModel, later: Boolean) {
         Modifier.fillMaxWidth().background(Paper, RoundedCornerShape(16.dp)).padding(14.dp).testTag("nameCard"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(NameCopy.helper, color = Ink.copy(alpha = 0.75f), fontFamily = Nunito, modifier = Modifier.testTag("nameHelper"))
+        Text(NameCopy.helper, color = Ink.copy(alpha = 0.75f), fontFamily = Nunito, fontSize = 12.sp, maxLines = 2, modifier = Modifier.testTag("nameHelper"))
         TextField(
             value = model.nameDraft,
             onValueChange = { model.nameDraft = it.lowercase() },

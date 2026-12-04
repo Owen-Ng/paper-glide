@@ -50,7 +50,7 @@ object ShareGate {
 fun launchOverrides(intent: Intent?): LaunchOverrides {
     fun flag(name: String) = intent?.getBooleanExtra(name, false) == true
     val overrides = LaunchOverrides(
-        reset = flag("paperGlideResetStore") || DebugLaunch.resetStore,
+        reset = flag("paperGlideResetStore") || DebugLaunch.resetStore.also { DebugLaunch.resetStore = false },
         worstDeath = flag("paperGlideWorstCaseDeath") || DebugLaunch.worstCaseDeath,
         endScore = intent?.getStringExtra("paperGlideEndScore")?.toIntOrNull() ?: DebugLaunch.endScore,
         seed = intent?.getStringExtra("paperGlideSeed")?.toLongOrNull() ?: DebugLaunch.seed,

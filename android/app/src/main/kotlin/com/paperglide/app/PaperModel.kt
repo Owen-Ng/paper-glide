@@ -138,6 +138,7 @@ class PaperModel(
     }
 
     fun play() {
+        immersive = true
         recordClick("start", "play")
         session.reset(seed xor (System.nanoTime() and 0xffffffffL).toULong())
         if (endScore == null && guidedStride == null) {
