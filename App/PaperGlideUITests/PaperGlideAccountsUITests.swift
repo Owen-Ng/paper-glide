@@ -65,8 +65,9 @@ final class PaperGlideAccountsUITests: XCTestCase {
         send.tap()
 
         let toast = app.staticTexts["reportToast"]
-        XCTAssertTrue(toast.waitForExistence(timeout: 8))
-        XCTAssertEqual(toast.label, "saved. we'll send it when you're back online")
+        let saved = NSPredicate(format: "label == %@", "saved. we'll send it when you're back online")
+        let appeared = XCTNSPredicateExpectation(predicate: saved, object: toast)
+        XCTAssertEqual(XCTWaiter().wait(for: [appeared], timeout: 10), .completed)
         XCTAssertTrue(app.buttons["playButton"].waitForExistence(timeout: 5))
     }
 

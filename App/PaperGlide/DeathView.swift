@@ -64,6 +64,9 @@ struct DeathView: View {
                 .padding(.vertical, tight ? 8 : 16)
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
             }
+            #if DEBUG
+            .onAppear { ShareTransferHost.shared.install() }
+            #endif
         }
     }
 
@@ -147,18 +150,7 @@ struct DeathView: View {
         )
         if case .card(let png, let caption) = offer {
             let card = ScoreCardPNG(png: png)
-            ShareLink(
-                item: card,
-                subject: Text(copy.subject),
-                message: Text(caption),
-                preview: SharePreview(copy.subject, image: card)
-            ) {
-                shareLabel(tight: tight)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .accessibilityIdentifier("shareButton")
-            .id(caption)
+            cardShareLink(card: card, caption: caption, tight: tight)
         } else {
             let caption = copy.caption
             ShareLink(item: caption, subject: Text(copy.subject)) {
@@ -170,6 +162,58 @@ struct DeathView: View {
             .id(caption)
         }
     }
+
+    @ViewBuilder
+    private func cardShareLink(card: ScoreCardPNG, caption: String, tight: Bool) -> some View {
+        #if DEBUG
+        if LaunchOptions.sharesCaptionInsteadOfCard {
+            // Repro: the item is the caption, and the preview is still the card.
+            ShareLink(
+                item: caption,
+                subject: Text(shareCopy.subject),
+                message: Text(caption),
+                preview: SharePreview(shareCopy.subject, image: card)
+            ) {
+                shareLabel(tight: tight)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .accessibilityIdentifier("shareButton")
+            .id(caption)
+        } else {
+            realCardShareLink(card: card, caption: caption, tight: tight)
+        }
+        #else
+        realCardShareLink(card: card, caption: caption, tight: tight)
+        #endif
+    }
+
+    private func realCardShareLink(card: ScoreCardPNG, caption: String, tight: Bool) -> some View {
+        ShareLink(
+            item: card,
+            subject: Text(shareCopy.subject),
+            message: Text(caption),
+            preview: SharePreview(shareCopy.subject, image: previewCard(card))
+        ) {
+            shareLabel(tight: tight)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .accessibilityIdentifier("shareButton")
+        .id(caption)
+    }
+
+    /// Release passes the same value for the item and the preview.
+    /// Debug marks the preview so a test can ignore that export.
+    private func previewCard(_ card: ScoreCardPNG) -> ScoreCardPNG {
+        #if DEBUG
+        var preview = card
+        preview.purpose = "preview"
+        return preview
+        #else
+        return card
+        #endif
+    }
 }
 
 /// Holds the last card so the death screen does not redraw it on every frame.
@@ -179,9 +223,10 @@ private final class ShareCardCache {
 
     func card(for copy: ShareCardCopy) -> RenderedShareCard? {
         let key = "\(copy.scoreText)\u{1f}\(copy.scoredLine)"
-        if self.key == key { return rendered }
-        rendered = ShareCardRenderer.render(copy)
-        self.key = key
+        if self.key != key {
+            rendered = ShareCardRenderer.render(copy)
+            self.key = key
+        }
         return rendered
     }
 }

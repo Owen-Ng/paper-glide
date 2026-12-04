@@ -6,7 +6,9 @@ struct StartView: View {
     @ObservedObject var cloud: CloudModel
     @State private var draft = ""
     @State private var showReport = false
-    @State private var toast: String?
+    @State private var confirmDelete = false
+    @State private var deleting = false
+    @State private var toast: (id: String, text: String)?
     @State private var ownedFrames: [String: CGRect] = [:]
 
     var body: some View {
@@ -61,17 +63,15 @@ struct StartView: View {
                                 cloud.analytics.record(page: "start", control: "leaderboard")
                                 model.showLeaderboard()
                             }
+                            .buttonStyle(.bordered)
+                            .font(.system(.body, design: .rounded))
                             .accessibilityIdentifier("leaderboardButton")
                             .controlFrame("leaderboard")
-                            Button("Report a problem") {
-                                cloud.analytics.record(page: "start", control: "report")
-                                showReport = true
+                            HStack(alignment: .center, spacing: 14) {
+                                reportButton
+                                deleteLink
                             }
-                            .accessibilityIdentifier("reportButton")
-                            .controlFrame("report")
                         }
-                        .buttonStyle(.bordered)
-                        .font(.system(.body, design: .rounded))
                         .padding(.horizontal, 48)
                         if cloud.snapshot.showsLaunchPrompt {
                             NamePromptCard(
@@ -100,6 +100,33 @@ struct StartView: View {
                         cloud.analytics.record(page: "start", control: "other")
                     }
                 })
+                .alert("Delete your data?", isPresented: $confirmDelete) {
+                    Button("Cancel", role: .cancel) {}
+                    Button("Delete", role: .destructive) {
+                        // Detached so dismissing the alert does not cancel the delete.
+                        Task.detached { @MainActor in
+                            deleting = true
+                            let result = await cloud.deleteMyData()
+                            if result == .deleted {
+                                model.resetToFreshInstall()
+                            }
+                            deleting = false
+                            switch result {
+                            case .deleted:
+                                toast = ("deleteToast", "Your data is deleted.")
+                            case .offline:
+                                toast = ("deleteToast", "You're offline. Connect and try again.")
+                            case .failed:
+                                toast = ("deleteToast", "Something went wrong. Nothing was deleted. Try again.")
+                            }
+                        }
+                    }
+                } message: {
+                    Text("This removes your name, scores and reports from Paper Glide's servers and resets this device. Your name becomes free for anyone to take. This can't be undone.")
+                }
+                if deleting {
+                    deleteProgressOverlay
+                }
                 if showReport {
                     ReportSheet(
                         onClose: { showReport = false },
@@ -108,14 +135,14 @@ struct StartView: View {
                         },
                         onFinished: { result in
                             showReport = false
-                            toast = result == .sent ? ReportCopy.thanks : ReportCopy.saved
+                            toast = ("reportToast", result == .sent ? ReportCopy.thanks : ReportCopy.saved)
                         }
                     )
                 }
                 if let toast {
                     VStack {
                         Spacer()
-                        Text(toast)
+                        Text(toast.text)
                             .font(.system(.body, design: .rounded))
                             .foregroundStyle(AppTheme.ink)
                             .padding(.horizontal, 16)
@@ -123,16 +150,70 @@ struct StartView: View {
                             .background(AppTheme.paper, in: Capsule())
                             .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
                             .padding(.bottom, 28)
-                            .accessibilityIdentifier("reportToast")
+                            .accessibilityIdentifier(toast.id)
                     }
                     .allowsHitTesting(false)
-                    .task(id: toast) {
-                        try? await Task.sleep(nanoseconds: 2_500_000_000)
+                    .task(id: toast.text) {
+                        try? await Task.sleep(nanoseconds: 6_000_000_000)
                         self.toast = nil
                     }
                 }
             }
         }
+    }
+
+    /// Shown after the native confirm alert closes, while the live delete is in flight.
+    private var deleteProgressOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.28)
+                .ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Delete your data?")
+                    .font(.system(.title3, design: .rounded).weight(.semibold))
+                    .foregroundStyle(AppTheme.ink)
+                Text("Deleting...")
+                    .font(.system(.body, design: .rounded).weight(.medium))
+                    .foregroundStyle(AppTheme.ink.opacity(0.7))
+                    .accessibilityIdentifier("deleteProgress")
+                    .accessibilityLabel("Deleting...")
+                HStack(spacing: 12) {
+                    Button("Cancel") {}
+                        .buttonStyle(.bordered)
+                        .disabled(true)
+                        .accessibilityIdentifier("deleteCancel")
+                    Button("Delete") {}
+                        .buttonStyle(.borderedProminent)
+                        .tint(AppTheme.coral)
+                        .disabled(true)
+                        .accessibilityIdentifier("deleteConfirm")
+                }
+            }
+            .padding(20)
+            .background(AppTheme.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, 28)
+        }
+    }
+
+    private var reportButton: some View {
+        Button("Report a problem") {
+            cloud.analytics.record(page: "start", control: "report")
+            showReport = true
+        }
+        .buttonStyle(.bordered)
+        .font(.system(.body, design: .rounded))
+        .accessibilityIdentifier("reportButton")
+        .controlFrame("report")
+    }
+
+    private var deleteLink: some View {
+        Button("Delete my data") {
+            confirmDelete = true
+        }
+        .buttonStyle(.plain)
+        .font(.system(.subheadline, design: .rounded))
+        .foregroundStyle(AppTheme.ink.opacity(0.6))
+        .accessibilityIdentifier("deleteDataButton")
+        .controlFrame("delete")
     }
 
     private var mark: some View {
