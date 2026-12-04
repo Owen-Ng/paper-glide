@@ -133,6 +133,7 @@ class StartAndBackTest {
 
     @Test fun playBackPausesAndBackResumes() {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        compose.activity.holdFrames(true)
         compose.onNodeWithTag("playButton").performClick()
         compose.waitForIdle()
         dismissFullScreen(device)
@@ -153,6 +154,7 @@ class StartAndBackTest {
 
     @Test fun homeMidRunReturnsPaused() {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        compose.activity.holdFrames(true)
         compose.onNodeWithTag("playButton").performClick()
         compose.waitForIdle()
         dismissFullScreen(device)
@@ -461,6 +463,7 @@ class SaveDenialTest {
     @Test fun deniedPermissionShowsCouldntSave() {
         if (Build.VERSION.SDK_INT > 28) return
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.executeShellCommand("pm revoke com.paperglide.app android.permission.WRITE_EXTERNAL_STORAGE")
         androidx.test.espresso.Espresso.closeSoftKeyboard()
         compose.onNodeWithTag("shareButton").performClick()
         val save = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.textContains("Save")), 8_000)
