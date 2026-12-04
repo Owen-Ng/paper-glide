@@ -204,10 +204,10 @@ private fun DeathScreen(model: PaperModel) {
             .padding(horizontal = 16.dp, vertical = if (tight) 4.dp else 8.dp)
             .testTag("deathScreen"),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (tight) 0.dp else 8.dp),
     ) {
         Text("The glide is over", color = Ink, fontFamily = Fraunces, fontWeight = FontWeight.SemiBold, fontSize = if (tight) 24.sp else 32.sp, textAlign = TextAlign.Center)
-        Text("${model.score}", color = Ink, fontFamily = Fraunces, fontSize = if (tight) 36.sp else 52.sp, modifier = Modifier.testTag("deathScore"))
+        Text("${model.score}", color = Ink, fontFamily = Fraunces, fontSize = if (tight) 28.sp else 52.sp, modifier = Modifier.testTag("deathScore"))
         if (model.newBest) {
             Text(
                 "New best!",
@@ -266,8 +266,8 @@ private fun PeriodChip(label: String, period: BoardPeriod, model: PaperModel) {
 @Composable
 private fun NameCard(model: PaperModel, later: Boolean) {
     Column(
-        Modifier.fillMaxWidth().background(Paper, RoundedCornerShape(16.dp)).padding(14.dp).testTag("nameCard"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().background(Paper, RoundedCornerShape(16.dp)).padding(6.dp).testTag("nameCard"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(NameCopy.helper, color = Ink.copy(alpha = 0.75f), fontFamily = Nunito, fontSize = 12.sp, maxLines = 2, modifier = Modifier.testTag("nameHelper"))
         TextField(

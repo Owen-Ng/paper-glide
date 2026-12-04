@@ -44,13 +44,19 @@ private fun streamOf(intent: Intent): android.net.Uri? =
     else intent.getParcelableExtra(Intent.EXTRA_STREAM)
 
 private fun dismissFullScreen(device: UiDevice) {
-    val labels = listOf("Got it", "GOT IT", "Dismiss", "OK", "Close")
+    val labels = listOf("Got it", "GOT IT", "Dismiss", "OK", "Close", "Start")
     for (label in labels) {
         val node = device.findObject(androidx.test.uiautomator.By.text(label)) ?: continue
+        if (label == "Start") continue
         node.click()
         return
     }
 }
+
+private fun clickableLabels(device: UiDevice): String =
+    device.findObjects(androidx.test.uiautomator.By.clickable(true)).take(15).joinToString(" | ") {
+        it.text ?: it.contentDescription ?: ""
+    }
 
 private fun pressAppBack(
     rule: androidx.compose.ui.test.junit4.AndroidComposeTestRule<out TestRule, MainActivity>,
@@ -103,8 +109,15 @@ class StartAndBackTest {
         compose.onNodeWithTag("reportButton").assertIsDisplayed()
         compose.onNodeWithTag("deleteDataButton").assertIsDisplayed()
         compose.onNodeWithTag("paperSurface").assertIsDisplayed()
-        compose.onNodeWithTag("nameLaterButton").performClick()
-        compose.onNodeWithTag("nameCard").assertDoesNotExist()
+        compose.onNodeWithTag("nameLaterButton").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            try {
+                compose.onNodeWithTag("nameCard").assertDoesNotExist()
+                true
+            } catch (_: AssertionError) {
+                false
+            }
+        }
         shot("start")
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         device.pressBack()
@@ -121,8 +134,15 @@ class StartAndBackTest {
     @Test fun playBackPausesAndBackResumes() {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         compose.onNodeWithTag("playButton").performClick()
-        dismissFullScreen(device)
-        compose.onNodeWithTag("playImmersive").assertIsDisplayed()
+        compose.waitUntil(8_000) {
+            dismissFullScreen(device)
+            try {
+                compose.onNodeWithTag("playImmersive").assertIsDisplayed()
+                true
+            } catch (_: AssertionError) {
+                false
+            }
+        }
         pressAppBack(compose)
         compose.onNodeWithTag("pausedTitle").assertIsDisplayed()
         compose.onNodeWithText("Paused").assertIsDisplayed()
@@ -140,8 +160,15 @@ class StartAndBackTest {
     @Test fun homeMidRunReturnsPaused() {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         compose.onNodeWithTag("playButton").performClick()
-        dismissFullScreen(device)
-        compose.onNodeWithTag("playImmersive").assertIsDisplayed()
+        compose.waitUntil(8_000) {
+            dismissFullScreen(device)
+            try {
+                compose.onNodeWithTag("playImmersive").assertIsDisplayed()
+                true
+            } catch (_: AssertionError) {
+                false
+            }
+        }
         device.pressHome()
         device.pressRecentApps()
         val tile = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.textContains("Paper Glide")), 5_000)
@@ -236,7 +263,7 @@ class DeathLayoutTest {
             ),
             8_000,
         )
-        val labels = device.findObjects(androidx.test.uiautomator.By.clickable(true)).take(15).joinToString(" | ") { it.text }
+        val labels = clickableLabels(device)
         assertNotNull(
             "Chooser did not show Save. Package=${device.currentPackageName} intent=${Sharing.lastIntent?.action} error=${Sharing.lastError} labels=$labels",
             save,
