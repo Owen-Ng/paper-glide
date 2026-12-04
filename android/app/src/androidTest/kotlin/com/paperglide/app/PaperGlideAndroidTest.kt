@@ -53,6 +53,33 @@ private fun dismissFullScreen(device: UiDevice) {
     }
 }
 
+private fun findSaveTarget(device: UiDevice): androidx.test.uiautomator.UiObject2? {
+    val selectors = listOf(
+        androidx.test.uiautomator.By.text("Save image"),
+        androidx.test.uiautomator.By.textContains("Save image"),
+        androidx.test.uiautomator.By.descContains("Save image"),
+        androidx.test.uiautomator.By.textContains("Save"),
+        androidx.test.uiautomator.By.descContains("Save"),
+        androidx.test.uiautomator.By.textContains("image"),
+        androidx.test.uiautomator.By.descContains("image"),
+    )
+    val deadline = System.currentTimeMillis() + 8_000
+    while (System.currentTimeMillis() < deadline) {
+        for (selector in selectors) {
+            device.findObject(selector)?.let { return it }
+        }
+        Thread.sleep(250)
+    }
+    return null
+}
+
+private fun visibleTexts(device: UiDevice): String =
+    device.findObjects(androidx.test.uiautomator.By.clazz("android.widget.TextView"))
+        .mapNotNull { it.text }
+        .filter { it.isNotBlank() }
+        .take(20)
+        .joinToString(" | ")
+
 private fun clickableLabels(device: UiDevice): String =
     device.findObjects(androidx.test.uiautomator.By.clickable(true)).take(15).joinToString(" | ") {
         it.text ?: it.contentDescription ?: ""
@@ -248,11 +275,8 @@ class DeathLayoutTest {
         androidx.test.espresso.Espresso.closeSoftKeyboard()
         compose.onNodeWithTag("shareButton").performClick()
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        val save = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.textContains("Save")), 8_000)
-            ?: device.findObject(androidx.test.uiautomator.By.descContains("Save"))
-            ?: device.findObject(androidx.test.uiautomator.By.textContains("image"))
-            ?: device.findObject(androidx.test.uiautomator.By.descContains("image"))
-        val labels = clickableLabels(device)
+        val save = findSaveTarget(device)
+        val labels = clickableLabels(device) + " texts=" + visibleTexts(device)
         assertNotNull(
             "Chooser did not show Save. Package=${device.currentPackageName} intent=${Sharing.lastIntent?.action} error=${Sharing.lastError} labels=$labels",
             save,
@@ -294,6 +318,10 @@ class DeathLayoutTest {
             Sharing.lastSavedPath != null || Sharing.pendingBanner == Sharing.SAVED,
         )
         compose.waitForIdle()
+        if (runCatching { compose.onNodeWithTag("banner").assertTextEquals(Sharing.SAVED) }.isFailure) {
+            device.pressBack()
+            compose.waitForIdle()
+        }
         compose.onNodeWithTag("banner").assertTextEquals(Sharing.SAVED)
         val path = Sharing.lastSavedPath
         assertNotNull(path)
