@@ -116,6 +116,43 @@ final class PaperGlideScreenshotTests: XCTestCase {
         save("hook-05-home-best-score")
     }
 
+    /// Repro: delete the Copy tap. The item-export assert must fail.
+    func testRemovingTheCopyTapFailsTheShareAssert() {
+        continueAfterFailure = true
+        let app = launchDeathShare()
+        let before = settledItemExports(app)
+        let after = pollItemExports(app, above: before)
+        XCTExpectFailure("Deleting the Copy tap must fail the share-item assert") {
+            XCTAssertGreaterThan(
+                after,
+                before,
+                "before=\(before) readout=\(self.transferLabel(app))"
+            )
+        }
+    }
+
+    /// Repro: the shared item is the caption string, and the preview is still the card.
+    func testCaptionItemFailsTheShareAssert() {
+        continueAfterFailure = true
+        let app = launchDeathShare(extraArguments: ["-paperGlideShareCaptionItem"], requireSaveImage: false)
+        let copy = copyControl(app, timeout: 5)
+        XCTAssertNotNil(copy, "Copy was not in the caption share sheet. Nearby labels: \(nearbyShareLabels(app))")
+        let before = settledItemExports(app)
+        if copy!.isHittable {
+            copy!.tap()
+        } else {
+            copy!.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        let after = pollItemExports(app, above: before)
+        XCTExpectFailure("Sharing the caption, with the card only as the preview, must fail the share-item assert") {
+            XCTAssertGreaterThan(
+                after,
+                before,
+                "before=\(before) readout=\(self.transferLabel(app))"
+            )
+        }
+    }
+
     func testRealSimulationClearsAGapThenCollides() throws {
         let app = XCUIApplication()
         app.launchArguments = [
@@ -222,6 +259,42 @@ final class PaperGlideScreenshotTests: XCTestCase {
 
     private func scoreValue(from label: String) -> Int {
         Int(label.split(separator: " ").last.map(String.init) ?? "") ?? -1
+    }
+
+    private func launchDeathShare(extraArguments: [String] = [], requireSaveImage: Bool = true) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-paperGlideResetStore", "-paperGlideEndScore", "1"] + extraArguments
+        app.launch()
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 15))
+        play.tap()
+        let glide = app.buttons["glideTapArea"]
+        XCTAssertTrue(glide.waitForExistence(timeout: 10))
+        glide.tap()
+        XCTAssertTrue(app.staticTexts["newBestLabel"].waitForExistence(timeout: 10))
+        tapShare(app)
+        let copy = copyControl(app, timeout: 15)
+        XCTAssertNotNil(copy, "Copy was not in the share sheet. Nearby labels: \(nearbyShareLabels(app))")
+        if requireSaveImage {
+            XCTAssertNotNil(labeledControl(app, name: "Save Image", timeout: 8), "Save Image was not in the share sheet")
+        }
+        XCTAssertTrue(cardPreviewVisible(app), "Share preview did not show the card. Nearby labels: \(nearbyShareLabels(app))")
+        return app
+    }
+
+    /// Watches for a new item export and returns the count. It does not fail on timeout.
+    private func pollItemExports(_ app: XCUIApplication, above baseline: Int) -> Int {
+        let deadline = Date().addingTimeInterval(8)
+        var label = transferLabel(app)
+        while Date() < deadline {
+            label = transferLabel(app)
+            let count = itemExports(label)
+            if count > baseline {
+                return count
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return itemExports(label)
     }
 
     /// Item-export count once the open sheet has stopped asking for more PNGs.

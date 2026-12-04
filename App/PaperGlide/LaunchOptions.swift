@@ -66,6 +66,11 @@ enum LaunchOptions {
         stringArgument("-paperGlideDeleteStub")
     }
 
+    /// UI test repro only. The share sheet still previews the card, but the shared item is the caption string.
+    static var sharesCaptionInsteadOfCard: Bool {
+        ProcessInfo.processInfo.arguments.contains("-paperGlideShareCaptionItem")
+    }
+
     /// Seeds the local best after a store reset so the delete test can watch it clear.
     static var presetBest: Int? {
         guard let raw = stringArgument("-paperGlidePresetBest") else { return nil }

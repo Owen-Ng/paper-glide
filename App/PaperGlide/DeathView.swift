@@ -150,18 +150,7 @@ struct DeathView: View {
         )
         if case .card(let png, let caption) = offer {
             let card = ScoreCardPNG(png: png)
-            ShareLink(
-                item: card,
-                subject: Text(copy.subject),
-                message: Text(caption),
-                preview: SharePreview(copy.subject, image: previewCard(card))
-            ) {
-                shareLabel(tight: tight)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .accessibilityIdentifier("shareButton")
-            .id(caption)
+            cardShareLink(card: card, caption: caption, tight: tight)
         } else {
             let caption = copy.caption
             ShareLink(item: caption, subject: Text(copy.subject)) {
@@ -172,6 +161,46 @@ struct DeathView: View {
             .accessibilityIdentifier("shareButton")
             .id(caption)
         }
+    }
+
+    @ViewBuilder
+    private func cardShareLink(card: ScoreCardPNG, caption: String, tight: Bool) -> some View {
+        #if DEBUG
+        if LaunchOptions.sharesCaptionInsteadOfCard {
+            // Repro: the item is the caption, and the preview is still the card.
+            ShareLink(
+                item: caption,
+                subject: Text(shareCopy.subject),
+                message: Text(caption),
+                preview: SharePreview(shareCopy.subject, image: card)
+            ) {
+                shareLabel(tight: tight)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .accessibilityIdentifier("shareButton")
+            .id(caption)
+        } else {
+            realCardShareLink(card: card, caption: caption, tight: tight)
+        }
+        #else
+        realCardShareLink(card: card, caption: caption, tight: tight)
+        #endif
+    }
+
+    private func realCardShareLink(card: ScoreCardPNG, caption: String, tight: Bool) -> some View {
+        ShareLink(
+            item: card,
+            subject: Text(shareCopy.subject),
+            message: Text(caption),
+            preview: SharePreview(shareCopy.subject, image: previewCard(card))
+        ) {
+            shareLabel(tight: tight)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .accessibilityIdentifier("shareButton")
+        .id(caption)
     }
 
     /// Release passes the same value for the item and the preview.
