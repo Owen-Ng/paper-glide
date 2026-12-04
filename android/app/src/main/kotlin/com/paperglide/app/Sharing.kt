@@ -95,7 +95,7 @@ object Sharing {
 
     @Volatile var lastError: String? = null
     @Volatile var lastSavedPath: String? = null
-    @Volatile var pendingBanner: String? = null
+    var pendingBanner by androidx.compose.runtime.mutableStateOf<String?>(null)
     const val RELATIVE_DIR = "Pictures/Paper Glide"
 
     fun pictureFile(score: Int, stamp: String): File {

@@ -214,7 +214,7 @@ class DeathLayoutTest {
         for (tag in listOf("retryButton", "shareButton", "homeButton", "deathLeaderboardButton")) {
             compose.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         }
-        compose.onNodeWithTag("newBestLabel").assertIsDisplayed()
+        compose.onNodeWithTag("newBestLabel").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("deathSyncNote").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("nameHelper").assertIsDisplayed()
         compose.onNodeWithTag("nameSaveButton").assertIsDisplayed().assertHeightIsAtLeast(48.dp)

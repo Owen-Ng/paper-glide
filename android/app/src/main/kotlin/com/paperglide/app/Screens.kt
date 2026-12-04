@@ -92,7 +92,7 @@ fun PaperApp(model: PaperModel, modifier: Modifier = Modifier) {
         if (model.reportOpen) ReportSheet(model)
         if (model.deleteOpen) DeleteDialog(model)
         if (model.discardReport) DiscardDialog(model)
-        model.banner?.let { text ->
+        (model.banner ?: Sharing.pendingBanner)?.let { text ->
             Text(
                 text,
                 modifier = Modifier
