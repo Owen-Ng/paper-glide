@@ -216,7 +216,7 @@ class DeathLayoutTest {
         }
         compose.onNodeWithTag("newBestLabel").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("deathSyncNote").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("nameHelper").assertIsDisplayed()
+        compose.onNodeWithTag("nameHelper").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("nameSaveButton").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("nameLaterButton").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         shot("death-worst")
@@ -285,14 +285,15 @@ class DeathLayoutTest {
             assertNotNull("API ${Build.VERSION.SDK_INT} did not ask for storage permission at save time", allow)
             allow!!.click()
         }
-        compose.waitUntil(8_000) {
-            try {
-                compose.onNodeWithTag("banner").assertTextEquals(Sharing.SAVED)
-                true
-            } catch (_: AssertionError) {
-                false
-            }
+        val deadline = System.currentTimeMillis() + 8_000
+        while (System.currentTimeMillis() < deadline && Sharing.lastSavedPath == null && Sharing.pendingBanner == null) {
+            Thread.sleep(200)
         }
+        assertTrue(
+            "save did not finish path=${Sharing.lastSavedPath} banner=${Sharing.pendingBanner} error=${Sharing.lastError}",
+            Sharing.lastSavedPath != null || Sharing.pendingBanner == Sharing.SAVED,
+        )
+        compose.waitForIdle()
         compose.onNodeWithTag("banner").assertTextEquals(Sharing.SAVED)
         val path = Sharing.lastSavedPath
         assertNotNull(path)
