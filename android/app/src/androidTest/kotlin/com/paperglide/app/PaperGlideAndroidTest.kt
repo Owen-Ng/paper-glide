@@ -450,7 +450,7 @@ class FontScaleDeathTest {
 
     @Test fun largeFontKeepsLabelsReachable() {
         for (tag in listOf("retryButton", "shareButton", "homeButton", "deathLeaderboardButton", "nameSaveButton", "nameLaterButton")) {
-            compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            compose.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         }
         shot("death-font-1-3")
     }

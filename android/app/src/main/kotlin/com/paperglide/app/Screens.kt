@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -223,7 +224,15 @@ private fun DeathScreen(model: PaperModel) {
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
             PrimaryButton("Retry", "retryButton") { model.retryRun() }
-            SecondaryButton("Share", "shareButton") { model.shareRequested = true }
+            val shareContext = LocalContext.current
+            SecondaryButton("Share", "shareButton") {
+                try {
+                    val launch = Sharing.intent(shareContext, model.score, model.claimedName())
+                    shareContext.startActivity(launch)
+                } catch (error: Throwable) {
+                    Sharing.lastError = error.toString()
+                }
+            }
             SecondaryButton("Home", "homeButton") { model.home() }
             SecondaryButton("Leaderboard", "deathLeaderboardButton") { model.openBoards(Screen.Death) }
             if (model.showName) {
