@@ -103,24 +103,21 @@ struct StartView: View {
                 .alert("Delete your data?", isPresented: $confirmDelete) {
                     Button("Cancel", role: .cancel) {}
                     Button("Delete", role: .destructive) {
-                        // The alert dismissal drops a state change made in this action.
-                        // The next turn is what shows Deleting...
-                        DispatchQueue.main.async {
+                        // Detached so dismissing the alert does not cancel the delete.
+                        Task.detached { @MainActor in
                             deleting = true
-                            Task {
-                                let result = await cloud.deleteMyData()
-                                if result == .deleted {
-                                    model.resetToFreshInstall()
-                                }
-                                deleting = false
-                                switch result {
-                                case .deleted:
-                                    toast = ("deleteToast", "Your data is deleted.")
-                                case .offline:
-                                    toast = ("deleteToast", "You're offline. Connect and try again.")
-                                case .failed:
-                                    toast = ("deleteToast", "Something went wrong. Nothing was deleted. Try again.")
-                                }
+                            let result = await cloud.deleteMyData()
+                            if result == .deleted {
+                                model.resetToFreshInstall()
+                            }
+                            deleting = false
+                            switch result {
+                            case .deleted:
+                                toast = ("deleteToast", "Your data is deleted.")
+                            case .offline:
+                                toast = ("deleteToast", "You're offline. Connect and try again.")
+                            case .failed:
+                                toast = ("deleteToast", "Something went wrong. Nothing was deleted. Try again.")
                             }
                         }
                     }

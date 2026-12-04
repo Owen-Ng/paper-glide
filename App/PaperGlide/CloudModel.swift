@@ -167,7 +167,12 @@ final class CloudModel: ObservableObject {
     func deleteMyData() async -> DeleteMyDataResult {
         #if DEBUG
         if let stub = LaunchOptions.deleteStub {
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            // Task.sleep ends immediately if the alert's button task is cancelled.
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                    continuation.resume()
+                }
+            }
             switch stub {
             case "success":
                 await analytics.client.holdSends()
