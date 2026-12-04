@@ -10,11 +10,36 @@ import XCTest
 /// The test taps when the plane is below the next opening, the same rule
 /// as GlidePilot. After one real clear it only coasts into a collision.
 /// Nothing in that test forces the score.
-private struct CopiedShare {
+private struct CopiedShare: @unchecked Sendable {
     var text: String?
     var pixelWidth = 0
     var pixelHeight = 0
     var byteCount = 0
+}
+
+private final class PasteBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = CopiedShare()
+    private var finished = false
+
+    func finish(_ value: CopiedShare) {
+        lock.lock()
+        stored = value
+        finished = true
+        lock.unlock()
+    }
+
+    var isFinished: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return finished
+    }
+
+    var value: CopiedShare {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
+    }
 }
 
 final class PaperGlideScreenshotTests: XCTestCase {
@@ -70,17 +95,11 @@ final class PaperGlideScreenshotTests: XCTestCase {
         XCTAssertNotNil(saveImage, "Save Image was not in the share sheet. Nearby labels: \(nearbyShareLabels(app))")
         XCTAssertTrue(cardPreviewVisible(app), "Share preview did not show the card. Nearby labels: \(nearbyShareLabels(app))")
         save("hook-04-share-sheet")
-        if copy!.isHittable {
-            copy!.tap()
-        } else {
-            copy!.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
-        dismissShareSheet(app)
-        let pasted = copiedSharePayload(app)
+        let pasted = copiedSharePayload(app, copy: copy!)
         let expected = expectedShareText(app)
-        // Current iOS does not return the sheet's Copy image through the pasteboard.
-        // This checks the 1080×1350 PNG the share sheet was given.
-        XCTAssertGreaterThan(pasted.byteCount, 8_000, "Share was not given a score card image (\(pasted))")
+        // Copy now places the PNG card on the pasteboard. The caption is the
+        // share message, not that pasteboard string.
+        XCTAssertGreaterThan(pasted.byteCount, 8_000, "Copy did not place the score card image")
         XCTAssertEqual(pasted.pixelWidth, 1080, "copied card width")
         XCTAssertEqual(pasted.pixelHeight, 1350, "copied card height")
         if let text = pasted.text, !text.isEmpty {
@@ -144,7 +163,7 @@ final class PaperGlideScreenshotTests: XCTestCase {
         var savedClear = false
         var frameIndex = 0
 
-        for step in 0..<220 {
+        for step in 0..<160 {
             if app.staticTexts["deathScore"].exists {
                 break
             }
@@ -157,8 +176,11 @@ final class PaperGlideScreenshotTests: XCTestCase {
                 save(String(format: "sim-frame-%02d", frameIndex))
                 frameIndex += 1
             }
-            let control = (savedClear || before.advice != "tap") ? coast : glide
-            try advance(control, from: before, in: app)
+            if savedClear || before.advice != "tap" {
+                coast.tap()
+            } else {
+                glide.tap()
+            }
             if app.staticTexts["deathScore"].exists {
                 break
             }
@@ -198,31 +220,6 @@ final class PaperGlideScreenshotTests: XCTestCase {
         save("sim-06-home-after-real-run")
     }
 
-    /// Waits until the guided step changes the plane, the score, or the run ends.
-    /// A tap that does not land is sent again, so a missed hit cannot coast the plane into the ground.
-    private func advance(
-        _ control: XCUIElement,
-        from before: (advice: String, y: Double, target: Double, score: Int),
-        in app: XCUIApplication
-    ) throws {
-        for _ in 0..<3 {
-            if control.isHittable {
-                control.tap()
-            } else if control.exists {
-                control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            }
-            let deadline = Date().addingTimeInterval(4)
-            while Date() < deadline {
-                if app.staticTexts["deathScore"].exists { return }
-                let after = try flightState(app)
-                if after.score != before.score || abs(after.y - before.y) > 0.05 {
-                    return
-                }
-                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-            }
-        }
-    }
-
     private func flightState(_ app: XCUIApplication) throws -> (advice: String, y: Double, target: Double, score: Int) {
         let element = app.staticTexts["flightState"]
         XCTAssertTrue(element.waitForExistence(timeout: 5))
@@ -255,50 +252,59 @@ final class PaperGlideScreenshotTests: XCTestCase {
         return "I scored \(score) in Paper Glide"
     }
 
-    /// The app records the PNG handed to the share sheet and publishes its size.
-    private func copiedSharePayload(_ app: XCUIApplication) -> CopiedShare {
-        let reader = app.buttons["readCopiedCard"]
-        XCTAssertTrue(reader.waitForExistence(timeout: 8))
-        if reader.isHittable {
-            reader.tap()
-        } else {
-            reader.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    /// The runner reads the pasteboard after Copy.
+    /// That read can block on the paste prompt, so it runs off the test thread while this thread taps Allow Paste.
+    private func copiedSharePayload(_ app: XCUIApplication, copy: XCUIElement) -> CopiedShare {
+        UIPasteboard.general.items = []
+        let monitor = addUIInterruptionMonitor(withDescription: "Allow Paste") { alert in
+            let buttons = alert.buttons.allElementsBoundByIndex
+            print("paste prompt: \(alert.label) buttons=\(buttons.map(\.label))")
+            for button in buttons {
+                let label = button.label.lowercased()
+                if label.contains("paste") || label == "allow" {
+                    button.tap()
+                    return true
+                }
+            }
+            return false
         }
-        let readout = app.descendants(matching: .any)["copiedCardResult"]
-        let share = app.buttons["shareButton"]
-        let deadline = Date().addingTimeInterval(12)
-        var label = ""
+        defer { removeUIInterruptionMonitor(monitor) }
+        if copy.isHittable {
+            copy.tap()
+        } else {
+            copy.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        let box = PasteBox()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let board = UIPasteboard.general
+            let image = board.image
+            let png = board.data(forPasteboardType: "public.png")
+            var payload = CopiedShare(text: board.string)
+            if let image {
+                payload.pixelWidth = Int(image.size.width * image.scale)
+                payload.pixelHeight = Int(image.size.height * image.scale)
+                payload.byteCount = image.pngData()?.count ?? png?.count ?? 0
+            } else if let png {
+                payload.byteCount = png.count
+                if let image = UIImage(data: png) {
+                    payload.pixelWidth = Int(image.size.width * image.scale)
+                    payload.pixelHeight = Int(image.size.height * image.scale)
+                }
+            }
+            box.finish(payload)
+        }
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        while Date() < deadline {
+        let deadline = Date().addingTimeInterval(12)
+        while Date() < deadline, !box.isFinished {
             for host in [springboard, app] {
-                for name in ["Allow Paste", "Paste", "Allow"] where host.buttons[name].exists {
+                for name in ["Allow Paste", "Paste"] where host.buttons[name].exists {
+                    print("tapping \(name)")
                     host.buttons[name].tap()
                 }
             }
-            let candidates = [readout.label, share.value as? String ?? ""]
-            if let ready = candidates.first(where: { (Int(payloadField($0, "bytes") ?? "") ?? 0) > 8_000 }) {
-                label = ready
-                break
-            }
-            label = candidates.first(where: { !$0.isEmpty }) ?? label
-            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
-        return CopiedShare(
-            text: payloadField(label, "text"),
-            pixelWidth: Int(payloadField(label, "w") ?? "") ?? 0,
-            pixelHeight: Int(payloadField(label, "h") ?? "") ?? 0,
-            byteCount: Int(payloadField(label, "bytes") ?? "") ?? 0
-        )
-    }
-
-    private func payloadField(_ label: String, _ name: String) -> String? {
-        for part in label.split(separator: ";") {
-            let pieces = part.split(separator: "=", maxSplits: 1).map(String.init)
-            if pieces.count == 2, pieces[0] == name {
-                return pieces[1]
-            }
-        }
-        return nil
+        return box.value
     }
 
     private func shareSheetVisible(_ app: XCUIApplication) -> Bool {

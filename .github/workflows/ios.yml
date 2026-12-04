@@ -4,10 +4,6 @@ on:
   pull_request:
   workflow_dispatch:
 
-concurrency:
-  group: ios-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: write
 
@@ -303,28 +299,18 @@ jobs:
             echo "No PNGs to commit."
             exit 0
           fi
-          tested=$(git rev-parse HEAD)
+          sha=$(git rev-parse HEAD)
+          mkdir -p "evidence/$sha"
+          find /tmp/paper-glide-screenshots/png -name '*.png' -type f -exec cp {} "evidence/$sha/" \;
+          if [[ -f /tmp/paper-glide-screenshots/png/MANIFEST.txt ]]; then
+            cp /tmp/paper-glide-screenshots/png/MANIFEST.txt "evidence/$sha/MANIFEST.txt"
+          fi
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
-          branch="${{ github.head_ref }}"
-          for attempt in 1 2 3; do
-            git fetch origin "$branch"
-            git checkout -B evidence-update "origin/$branch"
-            mkdir -p "evidence/$tested"
-            find /tmp/paper-glide-screenshots/png -name '*.png' -type f -exec cp {} "evidence/$tested/" \;
-            if [[ -f /tmp/paper-glide-screenshots/png/MANIFEST.txt ]]; then
-              cp /tmp/paper-glide-screenshots/png/MANIFEST.txt "evidence/$tested/MANIFEST.txt"
-            fi
-            git add "evidence/$tested"
-            if git diff --cached --quiet; then
-              echo "Screenshots already committed."
-              exit 0
-            fi
-            git commit -m "Add simulator screenshots for ${tested} [skip ci]"
-            if git push origin "HEAD:$branch"; then
-              exit 0
-            fi
-            echo "Screenshot push was not fast-forward (attempt $attempt). Retrying on the new tip."
-            git reset --hard "origin/$branch"
-          done
-          exit 1
+          git add "evidence/$sha"
+          if git diff --cached --quiet; then
+            echo "Screenshots already committed."
+            exit 0
+          fi
+          git commit -m "Add simulator screenshots for ${sha} [skip ci]"
+          git push origin "HEAD:${{ github.head_ref }}"

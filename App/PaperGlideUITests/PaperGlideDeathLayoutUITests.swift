@@ -14,14 +14,7 @@ final class PaperGlideDeathLayoutUITests: XCTestCase {
         app.launchArguments = ["-paperGlideResetStore", "-paperGlideWorstCaseDeath"]
         app.launch()
 
-        var retry = app.buttons["retryButton"]
-        if !retry.waitForExistence(timeout: 15) {
-            // The first launch sometimes loses the accessibility event loop before
-            // the death screen is published. Relaunch once and require the button.
-            app.terminate()
-            app.launch()
-            retry = app.buttons["retryButton"]
-        }
+        let retry = app.buttons["retryButton"]
         let share = app.buttons["shareButton"]
         let home = app.buttons["homeButton"]
         let board = app.buttons["deathLeaderboardButton"]
