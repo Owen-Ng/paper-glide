@@ -1,0 +1,389 @@
+name: Android
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      skip: ${{ steps.skip.outputs.skip }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+          fetch-depth: 0
+
+      - name: Skip the evidence commit
+        id: skip
+        run: |
+          if git log -1 --pretty=%B | grep -q '\[skip ci\]'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Select Java
+        if: steps.skip.outputs.skip != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install the Android SDK
+        if: steps.skip.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/android-sdk/cmdline-tools"
+          curl -fsSL -o /tmp/cmdtools.zip "https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip"
+          unzip -q /tmp/cmdtools.zip -d "$HOME/android-sdk/cmdline-tools"
+          mv "$HOME/android-sdk/cmdline-tools/cmdline-tools" "$HOME/android-sdk/cmdline-tools/latest"
+          set +o pipefail
+          yes | "$HOME/android-sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$HOME/android-sdk" --licenses >/dev/null
+          set -o pipefail
+          "$HOME/android-sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$HOME/android-sdk" \
+            "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$HOME/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$HOME/android-sdk" >> "$GITHUB_ENV"
+          echo "sdk.dir=$HOME/android-sdk" > android/local.properties
+
+      - name: Unit tests, fixture tests, and debug build
+        if: steps.skip.outputs.skip != 'true'
+        working-directory: android
+        run: |
+          set -euo pipefail
+          ok=1
+          for attempt in 1 2 3; do
+            if ./gradlew :core:test :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace; then
+              ok=0
+              break
+            fi
+            echo "Gradle failed on attempt $attempt"
+            ./gradlew --stop || true
+            sleep 20
+          done
+          if [[ "$ok" -ne 0 ]]; then
+            exit 1
+          fi
+          python3 - << 'PY'
+          import sys, zipfile
+          apk = "app/build/outputs/apk/release/app-release.apk"
+          banned = [b"DebugLaunch", b"paperGlideResetStore", b"paperGlideForceShareFail", b"paperGlideWorstCaseDeath", b"paperGlideEndScore", b"paperGlideOffline", b"forceFail"]
+          found = []
+          with zipfile.ZipFile(apk) as archive:
+              for name in archive.namelist():
+                  if not name.endswith(".dex"):
+                      continue
+                  data = archive.read(name)
+                  for needle in banned:
+                      if needle in data:
+                          found.append(f"{name}:{needle.decode()}")
+          if found:
+              print("Release APK contains debug hooks:", ", ".join(found))
+              sys.exit(1)
+          print("Release APK has no debug launch hooks")
+          PY
+
+      - name: Upload unit results
+        if: always() && steps.skip.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-unit-tests
+          path: android/core/build/reports/tests/test
+          if-no-files-found: warn
+
+  emulator:
+    needs: unit
+    if: needs.unit.result == 'success' && needs.unit.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 26
+            profile: small
+            width: 720
+            height: 1280
+            density: 320
+          - api: 29
+            profile: small
+            width: 720
+            height: 1280
+            density: 320
+          - api: 35
+            profile: pixel7pro
+            width: 1440
+            height: 3120
+            density: 512
+          - api: 36
+            profile: pixel7pro
+            width: 1440
+            height: 3120
+            density: 512
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+
+      - name: Select Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: KVM
+        run: |
+          set -euo pipefail
+          if [[ -e /dev/kvm ]]; then
+            sudo chmod 666 /dev/kvm
+            ls -l /dev/kvm
+          else
+            echo "No /dev/kvm on this runner. The emulator will use software emulation."
+          fi
+
+      - name: Install the emulator image
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/android-sdk/cmdline-tools"
+          curl -fsSL -o /tmp/cmdtools.zip "https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip"
+          unzip -q /tmp/cmdtools.zip -d "$HOME/android-sdk/cmdline-tools"
+          mv "$HOME/android-sdk/cmdline-tools/cmdline-tools" "$HOME/android-sdk/cmdline-tools/latest"
+          set +o pipefail
+          yes | "$HOME/android-sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$HOME/android-sdk" --licenses >/dev/null
+          set -o pipefail
+          "$HOME/android-sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$HOME/android-sdk" \
+            "platform-tools" "platforms;android-36" "build-tools;36.0.0" "emulator" \
+            "system-images;android-${{ matrix.api }};google_apis;x86_64"
+          echo "ANDROID_HOME=$HOME/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$HOME/android-sdk" >> "$GITHUB_ENV"
+          echo "sdk.dir=$HOME/android-sdk" > android/local.properties
+
+      - name: Create the virtual device
+        run: |
+          set -euo pipefail
+          image="system-images/android-${{ matrix.api }}/google_apis/x86_64"
+          if [[ ! -d "$ANDROID_HOME/$image" ]]; then
+            echo "System image is missing: $ANDROID_HOME/$image"
+            find "$ANDROID_HOME/system-images" -maxdepth 3 -type d -print || true
+            exit 1
+          fi
+          mkdir -p "$HOME/.android/avd/paper.avd"
+          printf '%s\n' \
+            "avd.ini.encoding=UTF-8" \
+            "path=$HOME/.android/avd/paper.avd" \
+            "path.rel=avd/paper.avd" \
+            "target=android-${{ matrix.api }}" \
+            > "$HOME/.android/avd/paper.ini"
+          printf '%s\n' \
+            "abi.type=x86_64" \
+            "avd.ini.encoding=UTF-8" \
+            "disk.dataPartition.size=2G" \
+            "fastboot.forceColdBoot=yes" \
+            "hw.cpu.arch=x86_64" \
+            "hw.cpu.ncore=2" \
+            "hw.gpu.enabled=yes" \
+            "hw.gpu.mode=swiftshader_indirect" \
+            "hw.keyboard=yes" \
+            "hw.lcd.density=${{ matrix.density }}" \
+            "hw.lcd.height=${{ matrix.height }}" \
+            "hw.lcd.width=${{ matrix.width }}" \
+            "hw.mainKeys=no" \
+            "hw.ramSize=2048" \
+            "hw.sdCard=yes" \
+            "image.sysdir.1=${image}/" \
+            "sdcard.size=512M" \
+            "showDeviceFrame=no" \
+            "skin.dynamic=yes" \
+            "tag.display=Google APIs" \
+            "tag.id=google_apis" \
+            "vm.heapSize=256" \
+            > "$HOME/.android/avd/paper.avd/config.ini"
+          echo "---- paper.ini ----"
+          cat "$HOME/.android/avd/paper.ini"
+          echo "---- config.ini ----"
+          cat "$HOME/.android/avd/paper.avd/config.ini"
+
+      - name: Boot the emulator
+        run: |
+          set -euo pipefail
+          accel=off
+          if [[ -w /dev/kvm ]]; then accel=on; fi
+          nohup "$ANDROID_HOME/emulator/emulator" \
+            -avd paper \
+            -no-window \
+            -no-audio \
+            -no-boot-anim \
+            -no-snapshot \
+            -gpu swiftshader_indirect \
+            -accel "$accel" \
+            -memory 2048 \
+            > /tmp/emulator.log 2>&1 &
+          "$ANDROID_HOME/platform-tools/adb" wait-for-device
+          for _ in $(seq 1 90); do
+            boot=$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [[ "$boot" == "1" ]]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Emulator did not finish booting"
+          tail -n 80 /tmp/emulator.log || true
+          exit 1
+
+      - name: UI tests
+        working-directory: android
+        run: |
+          set +e
+          status=1
+          for attempt in 1 2 3; do
+            ./gradlew installDebug installDebugAndroidTest --stacktrace && status=0 && break
+            status=$?
+            echo "Gradle install failed on attempt $attempt"
+            ./gradlew --stop || true
+            sleep 20
+          done
+          if [[ "$status" -ne 0 ]]; then
+            exit "$status"
+          fi
+          api=$("$ANDROID_HOME/platform-tools/adb" shell getprop ro.build.version.sdk | tr -d '\r')
+          adb="$ANDROID_HOME/platform-tools/adb"
+          if [[ "$api" -le 28 ]]; then
+            "$adb" shell "mkdir -p '/sdcard/Pictures/Paper Glide' && chmod 777 /sdcard /sdcard/Pictures '/sdcard/Pictures/Paper Glide'"
+          fi
+          mkdir -p app/build/outputs/androidTest-results/connected/debug
+          run_suite() {
+            "$adb" shell am instrument -w \
+              -e profile "${{ matrix.profile }}" \
+              "$@" \
+              com.paperglide.app.test/androidx.test.runner.AndroidJUnitRunner 2>&1
+          }
+          # Denial must run before any test grants storage. Revoking later kills the process.
+          if [[ "$api" -le 28 ]]; then
+            run_suite -e class com.paperglide.app.SaveDenialTest | tee /tmp/instrument-denial.txt
+            denial_status=${PIPESTATUS[0]}
+            run_suite -e notClass com.paperglide.app.SaveDenialTest | tee /tmp/instrument-rest.txt
+            rest_status=${PIPESTATUS[0]}
+            cat /tmp/instrument-denial.txt /tmp/instrument-rest.txt > /tmp/instrument.txt
+          else
+            denial_status=0
+            run_suite | tee /tmp/instrument.txt
+            rest_status=${PIPESTATUS[0]}
+          fi
+          status=0
+          if [[ "$denial_status" -ne 0 || "$rest_status" -ne 0 ]]; then status=1; fi
+          python3 - "$status" /tmp/instrument.txt << 'PY'
+          import re, sys
+          text = open(sys.argv[2], encoding="utf-8", errors="replace").read()
+          shell = int(sys.argv[1])
+          oks = [int(n) for n in re.findall(r"OK \((\d+) tests\)", text)]
+          failed_runs = [(int(n), int(f)) for n, f in re.findall(r"Tests run: (\d+),  Failures: (\d+)", text)]
+          finished = [(int(n), int(f)) for n, f in re.findall(r"run finished: (\d+) tests, (\d+) failed", text)]
+          codes = [int(n) for n in re.findall(r"INSTRUMENTATION_CODE: (-?\d+)", text)]
+          crashes = text.count("Process crashed")
+          count = sum(oks) + sum(n for n, _ in failed_runs)
+          failures = sum(f for _, f in failed_runs) + sum(f for _, f in finished)
+          if any(code != 0 for code in codes):
+              failures += sum(1 for code in codes if code != 0)
+          if crashes:
+              failures += crashes
+          if not oks and not failed_runs:
+              failures = max(failures, 1)
+          xml = f"""<?xml version='1.0' encoding='UTF-8' ?>
+          <testsuites tests='{count}' failures='{max(failures,0)}'>
+            <testsuite name='android' tests='{count}' failures='{max(failures,0)}'/>
+          </testsuites>
+          """
+          open("app/build/outputs/androidTest-results/connected/debug/instrument.xml","w").write(xml)
+          print(f"parsed tests={count} failures={failures} shell={shell}")
+          if count <= 0 or failures != 0:
+              sys.exit(1)
+          PY
+          status=$?
+          echo "---- instrumentation results ----"
+          find app/build/outputs/androidTest-results -name '*.xml' -print -exec cat {} \;
+          echo "---- logcat ----"
+          "$ANDROID_HOME/platform-tools/adb" logcat -d -t 250 AndroidRuntime:E TestRunner:I *:S || true
+          exit "$status"
+
+      - name: Collect screenshots
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/android-shots
+          "$ANDROID_HOME/platform-tools/adb" pull \
+            /sdcard/Android/data/com.paperglide.app/files/screenshots \
+            /tmp/android-shots || true
+          find /tmp/android-shots -type f -name '*.png' -print
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-shots-api${{ matrix.api }}
+          path: /tmp/android-shots
+          if-no-files-found: warn
+
+  evidence:
+    needs: emulator
+    if: github.event_name == 'pull_request' && needs.emulator.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+          fetch-depth: 0
+
+      - name: Download screenshots
+        uses: actions/download-artifact@v4
+        with:
+          pattern: android-shots-api*
+          path: /tmp/android-shots
+          merge-multiple: true
+
+      - name: Commit screenshots onto the branch
+        run: |
+          set -euo pipefail
+          count=$(find /tmp/android-shots -name '*.png' -type f 2>/dev/null | wc -l | tr -d ' ')
+          if [[ "$count" -eq "0" ]]; then
+            echo "No Android screenshots to commit."
+            exit 0
+          fi
+          tested=$(git rev-parse HEAD)
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          branch="${{ github.head_ref }}"
+          for attempt in 1 2 3; do
+            git fetch origin "$branch"
+            git checkout -B evidence-update "origin/$branch"
+            mkdir -p "evidence/$tested"
+            find /tmp/android-shots -name '*.png' -type f -exec cp {} "evidence/$tested/" \;
+            {
+              echo "Android emulator screenshots"
+              find "evidence/$tested" -name 'android-*.png' -type f -printf '%f %s\n' | sort
+            } > "evidence/$tested/ANDROID.txt"
+            git add "evidence/$tested"
+            if git diff --cached --quiet; then
+              echo "Screenshots already committed."
+              exit 0
+            fi
+            git commit -m "Add Android emulator screenshots for ${tested} [skip ci]"
+            if git push origin "HEAD:$branch"; then
+              exit 0
+            fi
+            echo "Screenshot push was not fast-forward (attempt $attempt). Retrying on the new tip."
+            git reset --hard "origin/$branch"
+          done
+          exit 1
