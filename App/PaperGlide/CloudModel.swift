@@ -20,10 +20,12 @@ final class CloudModel: ObservableObject {
         let config = SupabaseConfig.load()
         let sessions = KeychainSessionStore()
         let store = UserDefaultsCloudStore()
+        #if DEBUG
         if LaunchOptions.resetsStoredProgress {
             UserDefaultsGameStorage.clearPersistedProgress()
             sessions.clear()
         }
+        #endif
         #if DEBUG
         if let preset = LaunchOptions.presetBest {
             UserDefaults.standard.set(preset, forKey: UserDefaultsGameStorage.bestScoreKey)

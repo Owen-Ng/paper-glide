@@ -111,6 +111,17 @@ final class GoldenFixtureTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(file.steps.map(\.score).max() ?? 0, 5)
             XCTAssertGreaterThanOrEqual(file.steps.map(\.ramp.stepIndex).max() ?? 0, 1)
         }
+        if name == "ramp-cap" {
+            let indexes = Set(file.steps.map(\.ramp.stepIndex))
+            for step in 0...12 {
+                XCTAssertTrue(indexes.contains(step), "missing ramp step \(step)")
+            }
+            let capped = file.steps.filter { $0.ramp.stepIndex == 12 }
+            XCTAssertFalse(capped.isEmpty)
+            XCTAssertEqual(capped[0].ramp.gapHeight, 168, accuracy: file.tolerance.gap)
+            XCTAssertEqual(capped[0].ramp.scrollSpeed, 196, accuracy: file.tolerance.scroll)
+            XCTAssertGreaterThanOrEqual(file.steps.map(\.score).max() ?? 0, 60)
+        }
     }
 
     private func fixturesDirectory() -> URL {

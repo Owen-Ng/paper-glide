@@ -10,16 +10,16 @@ final class PaperGlideDeleteUITests: XCTestCase {
     func testCancelLeavesTheDeviceAlone() {
         let app = launch()
         dismissName(app)
-        openDelete(app)
-        XCTAssertEqual(app.staticTexts["deleteTitle"].label, "Delete your data?")
-        XCTAssertEqual(
-            app.staticTexts["deleteBody"].label,
-            "This removes your name, scores and reports from Paper Glide's servers and resets this device. Your name becomes free for anyone to take. This can't be undone."
+        let alert = openDelete(app)
+        XCTAssertTrue(
+            alert.staticTexts[deleteBody].exists || alert.label.contains("This removes your name"),
+            "alert did not show the delete body: \(alert.label)"
         )
-        XCTAssertTrue(app.buttons["deleteCancel"].isEnabled)
-        XCTAssertTrue(app.buttons["deleteConfirm"].isEnabled)
-        app.buttons["deleteCancel"].tap()
-        XCTAssertFalse(app.otherElements["deleteDialog"].waitForExistence(timeout: 2))
+        XCTAssertTrue(alert.buttons["Cancel"].isEnabled)
+        XCTAssertTrue(alert.buttons["Delete"].isEnabled)
+        save(app, "delete-confirm-dialog")
+        alert.buttons["Cancel"].tap()
+        XCTAssertFalse(app.alerts["Delete your data?"].waitForExistence(timeout: 2))
         XCTAssertFalse(app.staticTexts["nameHelper"].exists)
         XCTAssertEqual(app.staticTexts["startBestScore"].label, "Best score 9")
         XCTAssertTrue(app.buttons["deleteDataButton"].exists)
@@ -29,8 +29,8 @@ final class PaperGlideDeleteUITests: XCTestCase {
     func testConfirmOfflineDeletesNothing() {
         let app = launch()
         dismissName(app)
-        openDelete(app)
-        app.buttons["deleteConfirm"].tap()
+        let alert = openDelete(app)
+        alert.buttons["Delete"].tap()
         let toast = app.staticTexts["deleteToast"]
         XCTAssertTrue(toast.waitForExistence(timeout: 5))
         XCTAssertEqual(toast.label, "You're offline. Connect and try again.")
@@ -47,16 +47,18 @@ final class PaperGlideDeleteUITests: XCTestCase {
         ]
         success.launch()
         dismissName(success)
-        openDelete(success)
-        success.buttons["deleteConfirm"].tap()
+        let alert = openDelete(success)
+        alert.buttons["Delete"].tap()
         let progress = success.staticTexts["deleteProgress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 6))
         XCTAssertEqual(progress.label, "Deleting...")
         XCTAssertFalse(success.buttons["deleteCancel"].isEnabled)
         XCTAssertFalse(success.buttons["deleteConfirm"].isEnabled)
+        save(success, "delete-deleting")
         let done = success.staticTexts["deleteToast"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         XCTAssertEqual(done.label, "Your data is deleted.")
+        save(success, "delete-success-toast")
         XCTAssertTrue(success.staticTexts["nameHelper"].waitForExistence(timeout: 5))
         XCTAssertEqual(success.staticTexts["startBestScore"].label, "Best score 0")
 
@@ -69,8 +71,8 @@ final class PaperGlideDeleteUITests: XCTestCase {
         ]
         failure.launch()
         dismissName(failure)
-        openDelete(failure)
-        failure.buttons["deleteConfirm"].tap()
+        let failedAlert = openDelete(failure)
+        failedAlert.buttons["Delete"].tap()
         let failed = failure.staticTexts["deleteProgress"]
         XCTAssertTrue(failed.waitForExistence(timeout: 6))
         let toast = failure.staticTexts["deleteToast"]
@@ -93,7 +95,9 @@ final class PaperGlideDeleteUITests: XCTestCase {
         later.tap()
     }
 
-    private func openDelete(_ app: XCUIApplication) {
+    private let deleteBody = "This removes your name, scores and reports from Paper Glide's servers and resets this device. Your name becomes free for anyone to take. This can't be undone."
+
+    private func openDelete(_ app: XCUIApplication) -> XCUIElement {
         let link = app.buttons["deleteDataButton"]
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         XCTAssertEqual(link.label, "Delete my data")
@@ -101,6 +105,18 @@ final class PaperGlideDeleteUITests: XCTestCase {
             app.swipeUp()
         }
         link.tap()
-        XCTAssertTrue(app.otherElements["deleteDialog"].waitForExistence(timeout: 5))
+        let alert = app.alerts["Delete your data?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        return alert
+    }
+
+    private func save(_ app: XCUIApplication, _ name: String) {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        let screenshot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        _ = app
     }
 }

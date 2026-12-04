@@ -679,10 +679,19 @@ public final class AnalyticsClient: @unchecked Sendable {
         withLock { sendsHeld = false }
     }
 
-    /// Drops the local queue and any in-memory clicks. Does not post a batch.
+    /// Drops queued events and in-memory clicks. The current session id and exit
+    /// record stay, so later events and unclean-exit detection still have a session.
     public func discardLocalQueue() {
         withLock {
-            state = .empty
+            state = AnalyticsDiskState(
+                pending: [],
+                inflight: nil,
+                exit: state.exit,
+                sessionID: state.sessionID,
+                pendingUnclean: state.pendingUnclean,
+                deliveredCrashIDs: state.deliveredCrashIDs,
+                lastTimerAt: state.lastTimerAt
+            )
             sendsHeld = false
             persistLocked()
         }

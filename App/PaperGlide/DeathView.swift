@@ -6,9 +6,6 @@ struct DeathView: View {
     @ObservedObject var cloud: CloudModel
     @State private var draft = ""
     @State private var cardCache = ShareCardCache()
-    #if DEBUG
-    @State private var sharePayload = "bytes=0;w=0;h=0;text="
-    #endif
 
     /// Rebuilt whenever the run score or the claimed name changes, so a name
     /// saved on this screen is what the card and its caption use.
@@ -19,7 +16,7 @@ struct DeathView: View {
     var body: some View {
         GeometryReader { geo in
             let tight = geo.size.height < 700
-            shareCardProbe(ZStack {
+            ZStack {
                 LinearGradient(
                     stops: [
                         .init(color: AppTheme.paper.opacity(0.22), location: 0),
@@ -66,25 +63,11 @@ struct DeathView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, tight ? 8 : 16)
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-            })
-        }
-    }
-
-    private func shareCardProbe<Content: View>(_ content: Content) -> some View {
-        #if DEBUG
-        content
-            .overlay(alignment: .topLeading) {
-                Text(sharePayload)
-                    .font(.system(size: 1))
-                    .frame(width: 4, height: 4)
-                    .opacity(0.01)
-                    .accessibilityIdentifier("copiedCardResult")
-                    .accessibilityLabel(sharePayload)
-                    .allowsHitTesting(false)
             }
-        #else
-        content
-        #endif
+            #if DEBUG
+            .onAppear { ShareTransferHost.shared.install() }
+            #endif
+        }
     }
 
     private func scoreBlock(tight: Bool) -> some View {
@@ -179,9 +162,6 @@ struct DeathView: View {
             .controlSize(.large)
             .accessibilityIdentifier("shareButton")
             .id(caption)
-            #if DEBUG
-            .background(ShareCardRemember(png: png, caption: caption, payload: $sharePayload))
-            #endif
         } else {
             let caption = copy.caption
             ShareLink(item: caption, subject: Text(copy.subject)) {
@@ -195,53 +175,6 @@ struct DeathView: View {
     }
 }
 
-#if DEBUG
-private struct ShareCardRemember: View {
-    var png: Data
-    var caption: String
-    @Binding var payload: String
-
-    var body: some View {
-        Color.clear
-            .frame(width: 0, height: 0)
-            .onAppear {
-                ShareCardOfferLog.remember(png: png, caption: caption)
-                payload = ShareCardOfferLog.payload
-            }
-    }
-}
-
-/// The PNG and caption passed into the system share sheet.
-enum ShareCardOfferLog {
-    private static var png = Data()
-    private static var caption = ""
-
-    static func remember(png: Data, caption: String) {
-        self.png = png
-        self.caption = caption
-        guard let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-        let url = folder.appendingPathComponent("paper-glide-share-card.txt")
-        try? payload.write(to: url, atomically: true, encoding: .utf8)
-    }
-
-    static var payload: String {
-        let size = pngSize(png)
-        let text = caption.replacingOccurrences(of: ";", with: " ")
-        return "bytes=\(png.count);w=\(size?.0 ?? 0);h=\(size?.1 ?? 0);text=\(text)"
-    }
-
-    /// IHDR width and height. A rendered card is 1080 by 1350.
-    private static func pngSize(_ data: Data) -> (Int, Int)? {
-        guard data.count >= 24 else { return nil }
-        let bytes = [UInt8](data)
-        func word(_ offset: Int) -> Int {
-            (Int(bytes[offset]) << 24) | (Int(bytes[offset + 1]) << 16) | (Int(bytes[offset + 2]) << 8) | Int(bytes[offset + 3])
-        }
-        return (word(16), word(20))
-    }
-}
-#endif
-
 /// Holds the last card so the death screen does not redraw it on every frame.
 private final class ShareCardCache {
     private var key: String?
@@ -253,11 +186,6 @@ private final class ShareCardCache {
             rendered = ShareCardRenderer.render(copy)
             self.key = key
         }
-        #if DEBUG
-        if let png = rendered?.png {
-            ShareCardOfferLog.remember(png: png, caption: copy.caption)
-        }
-        #endif
         return rendered
     }
 }

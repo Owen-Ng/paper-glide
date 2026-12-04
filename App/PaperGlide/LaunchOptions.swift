@@ -2,11 +2,12 @@ import Foundation
 
 /// Arguments used by the simulator screenshot tests. A normal launch ignores them.
 enum LaunchOptions {
+    #if DEBUG
+    /// Test launches only. Release builds omit this; a shipped launch keeps the stored best and session.
     static var resetsStoredProgress: Bool {
         ProcessInfo.processInfo.arguments.contains("-paperGlideResetStore")
     }
 
-    #if DEBUG
     /// Debug launches only. After the active-session mark is saved, the process traps.
     /// The next launch reports that session as an unclean exit. Release builds omit this.
     static var forceCrash: Bool {

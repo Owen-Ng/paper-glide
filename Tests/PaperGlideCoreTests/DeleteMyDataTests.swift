@@ -85,23 +85,34 @@ final class DeleteMyDataTests: XCTestCase {
 
     func testDiscardClearsTheQueueWithoutSending() async {
         let transport = CountingAnalyticsTransport()
+        let store = MemoryAnalyticsStore()
         let client = AnalyticsClient(
-            store: MemoryAnalyticsStore(),
+            store: store,
             transport: transport,
             token: { "token" },
             makeID: { "queued-event" }
         )
+        let launched = Date(timeIntervalSince1970: 1_700_000_000)
+        _ = client.beginLaunch(at: launched)
+        let sessionID = store.load().sessionID
+        let exit = store.load().exit
+        XCTAssertNotNil(sessionID)
+        XCTAssertEqual(exit?.state, .active)
         await client.absorb(QueuedEvent(
             id: "queued-event",
             kind: .report,
-            occurredAt: Date(timeIntervalSince1970: 1_700_000_000),
+            occurredAt: launched,
             category: "Something else",
             text: "keep me until delete"
         ))
-        XCTAssertEqual(client.queuedEventCount, 1)
+        XCTAssertGreaterThan(client.queuedEventCount, 0)
         await client.holdSends()
         client.discardLocalQueue()
         XCTAssertEqual(client.queuedEventCount, 0)
+        XCTAssertTrue(store.load().pending.isEmpty)
+        XCTAssertNil(store.load().inflight)
+        XCTAssertEqual(store.load().sessionID, sessionID)
+        XCTAssertEqual(store.load().exit, exit)
         await client.flushNow()
         XCTAssertEqual(transport.batches, 0)
     }

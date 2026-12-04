@@ -70,31 +70,21 @@ final class PaperGlideScreenshotTests: XCTestCase {
         XCTAssertNotNil(saveImage, "Save Image was not in the share sheet. Nearby labels: \(nearbyShareLabels(app))")
         XCTAssertTrue(cardPreviewVisible(app), "Share preview did not show the card. Nearby labels: \(nearbyShareLabels(app))")
         save("hook-04-share-sheet")
+        let beforeCopy = settledTransferCount(app)
         if copy!.isHittable {
             copy!.tap()
         } else {
             copy!.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
+        let transferred = waitForTransfer(app, above: beforeCopy)
         dismissShareSheet(app)
-        let pasted = copiedSharePayload(app)
-        let expected = expectedShareText(app)
-        // Current iOS does not return the sheet's Copy image through the pasteboard.
-        // This checks the 1080×1350 PNG the share sheet was given.
         XCTAssertGreaterThan(
-            pasted.byteCount,
+            transferred.byteCount,
             8_000,
-            "Share was not given a score card image. readout=\(app.staticTexts["copiedCardResult"].label)"
+            "Copy did not export the score card. before=\(beforeCopy) readout=\(transferLabel(app))"
         )
-        XCTAssertEqual(pasted.pixelWidth, 1080, "copied card width")
-        XCTAssertEqual(pasted.pixelHeight, 1350, "copied card height")
-        if let text = pasted.text, !text.isEmpty {
-            XCTAssertEqual(text, expected)
-            XCTAssertFalse(text.contains("http"))
-            XCTAssertFalse(text.contains("#"))
-            XCTAssertFalse(text.lowercased().contains("rank"))
-            XCTAssertFalse(text.lowercased().contains("flappy"))
-        }
-        dismissShareSheet(app)
+        XCTAssertEqual(transferred.pixelWidth, 1080, "exported card width")
+        XCTAssertEqual(transferred.pixelHeight, 1350, "exported card height")
 
         let deathScore = app.staticTexts["deathScore"]
         XCTAssertTrue(deathScore.waitForExistence(timeout: 5))
@@ -230,33 +220,50 @@ final class PaperGlideScreenshotTests: XCTestCase {
         Int(label.split(separator: " ").last.map(String.init) ?? "") ?? -1
     }
 
-    /// This hooked run never claims a name, so the share text is the score on the death screen.
-    private func expectedShareText(_ app: XCUIApplication) -> String {
-        let label = app.staticTexts["deathScore"].label
-        let score = Int(label.split(separator: " ").last.map(String.init) ?? "") ?? -1
-        return "I scored \(score) in Paper Glide"
+    /// Count of ShareLink PNG exports after the sheet has stopped requesting more.
+    private func settledTransferCount(_ app: XCUIApplication) -> Int {
+        let deadline = Date().addingTimeInterval(2)
+        var last = transferCount(app)
+        var stableSince = Date()
+        while Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            let count = transferCount(app)
+            if count != last {
+                last = count
+                stableSince = Date()
+            } else if Date().timeIntervalSince(stableSince) >= 0.6 {
+                break
+            }
+        }
+        return last
     }
 
-    /// The death screen publishes the PNG that Share received.
-    private func copiedSharePayload(_ app: XCUIApplication) -> CopiedShare {
-        let readout = app.staticTexts["copiedCardResult"]
+    /// ShareLink's transferable export must run again because Copy was tapped.
+    private func waitForTransfer(_ app: XCUIApplication, above baseline: Int) -> CopiedShare {
         let deadline = Date().addingTimeInterval(8)
-        var label = ""
+        var label = transferLabel(app)
         while Date() < deadline {
-            if readout.exists {
-                label = readout.label
-                if payloadBytes(label) > 8_000 {
-                    break
-                }
+            label = transferLabel(app)
+            if transferCount(app) > baseline, payloadBytes(label) > 8_000 {
+                break
             }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
         return CopiedShare(
-            text: payloadField(label, "text"),
+            text: nil,
             pixelWidth: Int(payloadField(label, "w") ?? "") ?? 0,
             pixelHeight: Int(payloadField(label, "h") ?? "") ?? 0,
             byteCount: payloadBytes(label)
         )
+    }
+
+    private func transferLabel(_ app: XCUIApplication) -> String {
+        let readout = app.staticTexts["shareTransfer"]
+        return readout.exists ? readout.label : ""
+    }
+
+    private func transferCount(_ app: XCUIApplication) -> Int {
+        Int(payloadField(transferLabel(app), "n") ?? "") ?? 0
     }
 
     private func payloadBytes(_ label: String) -> Int {

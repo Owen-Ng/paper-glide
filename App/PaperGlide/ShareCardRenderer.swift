@@ -11,10 +11,91 @@ struct ScoreCardPNG: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(exportedContentType: .png) { card in
-            card.png
+            #if DEBUG
+            ShareTransferLog.shared.record(png: card.png)
+            #endif
+            return card.png
         }
     }
 }
+
+#if DEBUG
+/// Counts each time ShareLink's transferable export runs. Rendering the death
+/// screen does not increment it; the system does, when it asks for the PNG.
+final class ShareTransferLog {
+    static let shared = ShareTransferLog()
+
+    private(set) var label = "n=0;bytes=0;w=0;h=0"
+    private let lock = NSLock()
+    private var count = 0
+
+    func record(png: Data) {
+        let size = Self.pngSize(png)
+        lock.lock()
+        count += 1
+        let line = "n=\(count);bytes=\(png.count);w=\(size.0);h=\(size.1)"
+        lock.unlock()
+        if Thread.isMainThread {
+            label = line
+            ShareTransferHost.shared.publish(line)
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.label = line
+                ShareTransferHost.shared.publish(line)
+            }
+        }
+    }
+
+    private static func pngSize(_ data: Data) -> (Int, Int) {
+        guard data.count >= 24 else { return (0, 0) }
+        let bytes = [UInt8](data)
+        func word(_ offset: Int) -> Int {
+            (Int(bytes[offset]) << 24)
+                | (Int(bytes[offset + 1]) << 16)
+                | (Int(bytes[offset + 2]) << 8)
+                | Int(bytes[offset + 3])
+        }
+        return (word(16), word(20))
+    }
+}
+
+/// A non-interactive window so the UI test can read the export count while
+/// the system share sheet is covering the death screen.
+final class ShareTransferHost {
+    static let shared = ShareTransferHost()
+    private var window: UIWindow?
+    private let readout = UILabel()
+
+    func install() {
+        guard window == nil else { return }
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 8, height: 8)
+        window.windowLevel = .alert + 1
+        window.isUserInteractionEnabled = false
+        window.backgroundColor = .clear
+        let controller = UIViewController()
+        controller.view.backgroundColor = .clear
+        readout.frame = CGRect(x: 0, y: 0, width: 8, height: 8)
+        readout.textColor = .clear
+        readout.isAccessibilityElement = true
+        readout.accessibilityIdentifier = "shareTransfer"
+        readout.text = ShareTransferLog.shared.label
+        readout.accessibilityLabel = readout.text
+        controller.view.addSubview(readout)
+        window.rootViewController = controller
+        window.isHidden = false
+        self.window = window
+    }
+
+    func publish(_ line: String) {
+        install()
+        readout.text = line
+        readout.accessibilityLabel = line
+        UIAccessibility.post(notification: .layoutChanged, argument: readout)
+    }
+}
+#endif
 
 struct RenderedShareCard {
     let image: UIImage
