@@ -194,38 +194,49 @@ private fun PlayScreen(model: PaperModel) {
 
 @Composable
 private fun DeathScreen(model: PaperModel) {
-    val tight = LocalConfiguration.current.screenHeightDp < 700 && LocalConfiguration.current.fontScale <= 1.05f
-    val scrolling = LocalConfiguration.current.fontScale > 1.05f
+    val tight = LocalConfiguration.current.screenHeightDp < 700
     Column(
-        Modifier
-            .fillMaxSize()
-            .then(menuInsets())
-            .then(if (scrolling) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-            .padding(horizontal = 16.dp, vertical = if (tight) 4.dp else 8.dp)
-            .testTag("deathScreen"),
+        Modifier.fillMaxSize().then(menuInsets()).padding(horizontal = 16.dp, vertical = if (tight) 2.dp else 8.dp).testTag("deathScreen"),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (tight) 0.dp else 8.dp),
     ) {
-        Text("The glide is over", color = Ink, fontFamily = Fraunces, fontWeight = FontWeight.SemiBold, fontSize = if (tight) 24.sp else 32.sp, textAlign = TextAlign.Center)
-        Text("${model.score}", color = Ink, fontFamily = Fraunces, fontSize = if (tight) 28.sp else 52.sp, modifier = Modifier.testTag("deathScore"))
-        if (model.newBest) {
-            Text(
-                "New best!",
-                color = Color.White,
-                fontFamily = Nunito,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.background(Coral, RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 4.dp).testTag("newBestLabel"),
-            )
+        Column(
+            Modifier.weight(1f, fill = true).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 8.dp),
+        ) {
+            Text("The glide is over", color = Ink, fontFamily = Fraunces, fontWeight = FontWeight.SemiBold, fontSize = if (tight) 22.sp else 32.sp, textAlign = TextAlign.Center)
+            Text("${model.score}", color = Ink, fontFamily = Fraunces, fontSize = if (tight) 28.sp else 52.sp, modifier = Modifier.testTag("deathScore"))
+            if (model.newBest) {
+                Text(
+                    "New best!",
+                    color = Color.White,
+                    fontFamily = Nunito,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.background(Coral, RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 2.dp).testTag("newBestLabel"),
+                )
+            }
+            Text("Best ${model.best}", color = Ink.copy(alpha = 0.8f), fontFamily = Nunito, fontSize = if (tight) 16.sp else 20.sp, modifier = Modifier.testTag("bestScoreLabel"))
+            model.deathNote?.let {
+                Text(it, color = Ink.copy(alpha = 0.7f), fontFamily = Nunito, fontSize = 12.sp, maxLines = 2, modifier = Modifier.testTag("deathSyncNote"))
+            }
+            if (model.showName) NameCard(model, later = false, buttons = false)
         }
-        Text("Best ${model.best}", color = Ink.copy(alpha = 0.8f), fontFamily = Nunito, fontSize = 20.sp, modifier = Modifier.testTag("bestScoreLabel"))
-        PrimaryButton("Retry", "retryButton") { model.retryRun() }
-        SecondaryButton("Share", "shareButton") { model.shareRequested = true }
-        SecondaryButton("Home", "homeButton") { model.home() }
-        SecondaryButton("Leaderboard", "deathLeaderboardButton") { model.openBoards(Screen.Death) }
-        model.deathNote?.let {
-            Text(it, color = Ink.copy(alpha = 0.7f), fontFamily = Nunito, fontSize = if (tight) 12.sp else 14.sp, maxLines = 2, modifier = Modifier.testTag("deathSyncNote"))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            PrimaryButton("Retry", "retryButton") { model.retryRun() }
+            SecondaryButton("Share", "shareButton") { model.shareRequested = true }
+            SecondaryButton("Home", "homeButton") { model.home() }
+            SecondaryButton("Leaderboard", "deathLeaderboardButton") { model.openBoards(Screen.Death) }
+            if (model.showName) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = { model.claim(model.nameDraft) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("nameSaveButton")) {
+                        Text("save", fontFamily = Nunito)
+                    }
+                    OutlinedButton(onClick = { model.later() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("nameLaterButton")) {
+                        Text("later", color = Ink, fontFamily = Nunito)
+                    }
+                }
+            }
         }
-        if (model.showName) NameCard(model, later = true)
     }
 }
 
@@ -264,7 +275,7 @@ private fun PeriodChip(label: String, period: BoardPeriod, model: PaperModel) {
 }
 
 @Composable
-private fun NameCard(model: PaperModel, later: Boolean) {
+private fun NameCard(model: PaperModel, later: Boolean, buttons: Boolean = true) {
     Column(
         Modifier.fillMaxWidth().background(Paper, RoundedCornerShape(16.dp)).padding(6.dp).testTag("nameCard"),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -277,13 +288,15 @@ private fun NameCard(model: PaperModel, later: Boolean) {
             singleLine = true,
         )
         model.nameError?.let { Text(it, color = Coral, fontFamily = Nunito, modifier = Modifier.testTag("nameError")) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { model.claim(model.nameDraft) }, modifier = Modifier.heightIn(min = 48.dp).testTag("nameSaveButton")) {
-                Text("save", fontFamily = Nunito)
-            }
-            if (later) {
-                OutlinedButton(onClick = { model.later() }, modifier = Modifier.heightIn(min = 48.dp).testTag("nameLaterButton")) {
-                    Text("later", color = Ink, fontFamily = Nunito)
+        if (buttons) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { model.claim(model.nameDraft) }, modifier = Modifier.heightIn(min = 48.dp).testTag("nameSaveButton")) {
+                    Text("save", fontFamily = Nunito)
+                }
+                if (later) {
+                    OutlinedButton(onClick = { model.later() }, modifier = Modifier.heightIn(min = 48.dp).testTag("nameLaterButton")) {
+                        Text("later", color = Ink, fontFamily = Nunito)
+                    }
                 }
             }
         }
