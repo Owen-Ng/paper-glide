@@ -90,7 +90,8 @@ object Sharing {
                 putExtra("score", score)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(save))
+            val labeled = LabeledIntent(save, context.packageName, R.string.save_image, R.drawable.ic_share)
+            chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf<Intent>(labeled))
         }
         lastIntent = chooser
         return chooser
