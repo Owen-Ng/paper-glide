@@ -188,10 +188,58 @@ class CoreTests {
 
     @Test
     fun goldenFixturesMatchPaperGlideCore() {
-        val root = goldenRoot()
-        for (name in listOf("no-tap-fall", "fixed-taps", "pilot-ramp")) {
-            replayFormat1(File(root, "$name.json"))
+        val files = goldenRoot().listFiles { file -> file.extension == "json" }?.sortedBy { it.name }.orEmpty()
+        assertTrue(files.map { it.name }.containsAll(listOf("no-tap-fall.json", "fixed-taps.json", "pilot-ramp.json", "ramp-cap.json")))
+        for (file in files) replayFormat1(file)
+    }
+
+    @Test
+    fun analyticsPostsPlatformAndKeepsTheQueueWhenOffline() = runBlocking {
+        val disk = MemoryAnalyticsDisk()
+        val posted = mutableListOf<QueuedEvent>()
+        var online = false
+        val queue = AnalyticsQueue(disk) { events, _ ->
+            if (!online) throw AccountTransportError.Unreachable
+            posted += events
         }
+        val event = QueuedEvent(
+            id = "11111111-1111-1111-1111-111111111111",
+            kind = AnalyticsKind.Click,
+            occurredAt = Instant.parse("2026-01-02T00:00:00Z"),
+            page = "start",
+            control = "play",
+            count = 1,
+        )
+        queue.enqueue(event)
+        assertFalse(queue.flush("access"))
+        assertEquals(1, AnalyticsQueue(disk) { _, _ -> }.snapshot().size)
+        online = true
+        assertTrue(queue.flush("access"))
+        assertEquals("android", AnalyticsJson.event(posted.single())["platform"])
+        assertTrue(queue.snapshot().isEmpty())
+        assertTrue(AnalyticsQueue(disk) { _, _ -> }.snapshot().isEmpty())
+    }
+
+    @Test
+    fun deleteClearsRowsAndTheNameCanBeClaimedAgain() = runBlocking {
+        val ledger = LedgerBackend()
+        val sessions = MemorySessionStore(StoredSession("user-1", "access", "refresh", Instant.parse("2099-01-01T00:00:00Z")))
+        val store = MemoryCloudStore()
+        store.username = "owen"
+        store.userID = "user-1"
+        store.runs = listOf(StoredRun("run", 9, 3.0, Instant.parse("2026-01-01T00:00:00Z"), RunSyncState.Pending))
+        store.launchPromptDismissed = true
+        val sync = AccountSync(ledger, sessions, store, configured = true, now = Instant.parse("2026-01-02T00:00:00Z"))
+        sync.prepare(true)
+        assertEquals(DeleteResult.Deleted, sync.deleteMyData())
+        assertTrue(ledger.rows.isEmpty())
+        assertNull(ledger.name)
+        assertNull(store.username)
+        assertTrue(store.runs.isEmpty())
+        assertNull(sessions.session)
+        assertFalse(store.launchPromptDismissed)
+        assertEquals(UsernameClaim.Saved("owen"), ledger.claimUsername("owen", "access"))
+        assertEquals("owen", ledger.name)
     }
 
     @Test
@@ -209,12 +257,13 @@ class CoreTests {
 
     @Test
     fun sixtyAndOneTwentyMatchAndNinetyStaysWithinTwoPoints() {
-        val y60 = glideAt(1.0 / 60.0).plane.y
-        val y90 = glideAt(1.0 / 90.0).plane.y
-        val y120 = glideAt(1.0 / 120.0).plane.y
-        assertEquals(y60, y120, 1e-6)
-        assertEquals(y60, y90, 2.0)
-        assertTrue(kotlin.math.abs(y60 - y90) > 0.5)
+        val at60 = glideAt(1.0 / 60.0)
+        val at90 = glideAt(1.0 / 90.0)
+        val at120 = glideAt(1.0 / 120.0)
+        assertEquals(at120.plane.y, at60.plane.y, 1e-6)
+        assertEquals(at120.score, at60.score)
+        assertEquals(at120.plane.y, at90.plane.y, 2.0)
+        assertEquals(at120.score.toDouble(), at90.score.toDouble(), 2.0)
     }
 
     /** Same taps at t = 0, 0.5, and 1.0, then coast to 1.5 s. Not a golden file. */
@@ -360,4 +409,29 @@ private class FakeBackend : AccountBackend {
         if (!online) throw AccountTransportError.Unreachable
         return deleteOk
     }
+    override suspend fun submitAnalytics(events: List<QueuedEvent>, accessToken: String) = Unit
+}
+
+/** Stands in for delete_my_data(): rows go away and the username can be claimed again. */
+private class LedgerBackend : AccountBackend {
+    val rows = mutableListOf("run-1")
+    var name: String? = "owen"
+    private val session = StoredSession("user-1", "access", "refresh", Instant.parse("2099-01-01T00:00:00Z"))
+    override suspend fun signInAnonymously() = session
+    override suspend fun refresh(refreshToken: String) = session
+    override suspend fun fetchUsername(accessToken: String) = name
+    override suspend fun claimUsername(name: String, accessToken: String): UsernameClaim {
+        if (this.name != null) return UsernameClaim.Rejected(UsernameRejection.Taken)
+        this.name = name
+        return UsernameClaim.Saved(name)
+    }
+    override suspend fun submitRun(run: StoredRun, accessToken: String, platform: String) = SubmitAck.Stored
+    override suspend fun leaderboard(period: BoardPeriod, accessToken: String) =
+        LeaderboardPage(emptyList(), null, Instant.parse("2026-01-02T00:00:00Z"))
+    override suspend fun deleteMyData(accessToken: String): Boolean {
+        rows.clear()
+        name = null
+        return true
+    }
+    override suspend fun submitAnalytics(events: List<QueuedEvent>, accessToken: String) = Unit
 }

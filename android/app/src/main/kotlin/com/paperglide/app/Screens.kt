@@ -5,7 +5,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -27,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -99,10 +106,17 @@ fun PaperApp(model: PaperModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun menuInsets(): Modifier {
+    val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.mandatorySystemGestures)
+    return Modifier.windowInsetsPadding(bars)
+}
+
+@Composable
 private fun StartScreen(model: PaperModel) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .then(menuInsets())
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 12.dp)
             .testTag("startScreen"),
@@ -124,6 +138,7 @@ private fun StartScreen(model: PaperModel) {
             fontSize = 22.sp,
             modifier = Modifier.testTag("startBestScore"),
         )
+        Text(model.identityLine, color = Color.Transparent, fontSize = 1.sp, modifier = Modifier.testTag("identityLine"))
         PrimaryButton("Play", "playButton") { model.play() }
         SecondaryButton("Leaderboard", "leaderboardButton") { model.openBoards(Screen.Start) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -144,6 +159,7 @@ private fun StartScreen(model: PaperModel) {
 @Composable
 private fun PlayScreen(model: PaperModel) {
     Column(Modifier.fillMaxSize().testTag(if (model.immersive) "playImmersive" else "playMenus")) {
+        Text(model.flightLine, color = Color.Transparent, fontSize = 1.sp, modifier = Modifier.testTag("flightState"))
         Text(
             "${model.score}",
             modifier = Modifier.padding(top = 8.dp).align(Alignment.CenterHorizontally).testTag("scoreLabel"),
@@ -178,17 +194,20 @@ private fun PlayScreen(model: PaperModel) {
 
 @Composable
 private fun DeathScreen(model: PaperModel) {
+    val tight = LocalConfiguration.current.screenHeightDp < 700 && LocalConfiguration.current.fontScale <= 1.05f
+    val scrolling = LocalConfiguration.current.fontScale > 1.05f
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .then(menuInsets())
+            .then(if (scrolling) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(horizontal = 16.dp, vertical = if (tight) 4.dp else 8.dp)
             .testTag("deathScreen"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("The glide is over", color = Ink, fontFamily = Fraunces, fontWeight = FontWeight.SemiBold, fontSize = 32.sp, textAlign = TextAlign.Center)
-        Text("${model.score}", color = Ink, fontFamily = Fraunces, fontSize = 52.sp, modifier = Modifier.testTag("deathScore"))
+        Text("The glide is over", color = Ink, fontFamily = Fraunces, fontWeight = FontWeight.SemiBold, fontSize = if (tight) 24.sp else 32.sp, textAlign = TextAlign.Center)
+        Text("${model.score}", color = Ink, fontFamily = Fraunces, fontSize = if (tight) 36.sp else 52.sp, modifier = Modifier.testTag("deathScore"))
         if (model.newBest) {
             Text(
                 "New best!",
@@ -212,7 +231,7 @@ private fun DeathScreen(model: PaperModel) {
 
 @Composable
 private fun BoardsScreen(model: PaperModel) {
-    Column(Modifier.fillMaxSize().padding(16.dp).testTag("boardsScreen")) {
+    Column(Modifier.fillMaxSize().then(menuInsets()).padding(16.dp).testTag("boardsScreen")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { model.closeBoards() }, modifier = Modifier.testTag("leaderboardBackButton").heightIn(min = 48.dp)) {
                 Text("Back", color = Ink, fontFamily = Nunito)
@@ -263,10 +282,7 @@ private fun NameCard(model: PaperModel, later: Boolean) {
                 Text("save", fontFamily = Nunito)
             }
             if (later) {
-                OutlinedButton(onClick = {
-                    model.showName = false
-                    model.nameError = null
-                }, modifier = Modifier.heightIn(min = 48.dp).testTag("nameLaterButton")) {
+                OutlinedButton(onClick = { model.later() }, modifier = Modifier.heightIn(min = 48.dp).testTag("nameLaterButton")) {
                     Text("later", color = Ink, fontFamily = Nunito)
                 }
             }
@@ -337,12 +353,12 @@ private fun DeleteDialog(model: PaperModel) {
         title = { Text(DeleteCopy.title, color = Ink, fontFamily = Fraunces, modifier = Modifier.testTag("deleteTitle")) },
         text = { Text(if (model.deleting) DeleteCopy.progress else DeleteCopy.body, color = Ink, fontFamily = Nunito, modifier = Modifier.testTag("deleteBody")) },
         dismissButton = {
-            TextButton(onClick = { model.deleteOpen = false }, enabled = !model.deleting, modifier = Modifier.testTag("deleteCancel")) {
+            TextButton(onClick = { model.deleteOpen = false }, enabled = !model.deleting, modifier = Modifier.heightIn(min = 48.dp).testTag("deleteCancel")) {
                 Text(DeleteCopy.cancel, color = Ink)
             }
         },
         confirmButton = {
-            TextButton(onClick = { model.delete() }, enabled = !model.deleting, modifier = Modifier.testTag("deleteConfirm")) {
+            TextButton(onClick = { model.delete() }, enabled = !model.deleting, modifier = Modifier.heightIn(min = 48.dp).testTag("deleteConfirm")) {
                 Text(DeleteCopy.delete, color = Coral)
             }
         },

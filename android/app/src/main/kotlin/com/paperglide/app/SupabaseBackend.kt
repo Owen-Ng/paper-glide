@@ -20,6 +20,9 @@ import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.postgrest
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.utils.io.errors.IOException
+import com.paperglide.core.AnalyticsJson
+import com.paperglide.core.QueuedEvent
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -137,6 +140,32 @@ class SupabaseAccountBackend(
     override suspend fun deleteMyData(accessToken: String): Boolean {
         val json = rpc("delete_my_data", buildJsonObject {}, accessToken)
         return json.bool("ok") == true && json.string("result") == "deleted"
+    }
+
+    override suspend fun submitAnalytics(events: List<QueuedEvent>, accessToken: String) {
+        val payload = JsonArray(events.map { event ->
+            val fields = AnalyticsJson.event(event)
+            buildJsonObject {
+                fields.forEach { (key, value) ->
+                    when (value) {
+                        is String -> put(key, JsonPrimitive(value))
+                        is Int -> put(key, JsonPrimitive(value))
+                        is Double -> put(key, JsonPrimitive(value))
+                        is Boolean -> put(key, JsonPrimitive(value))
+                        else -> put(key, JsonPrimitive(value.toString()))
+                    }
+                }
+            }
+        })
+        val json = rpc(
+            "submit_analytics_batch",
+            buildJsonObject {
+                put("batch_id", JsonPrimitive(java.util.UUID.randomUUID().toString()))
+                put("events", payload)
+            },
+            accessToken,
+        )
+        if (json.bool("ok") != true) throw AccountTransportError.BadResponse
     }
 
     private suspend fun rpc(name: String, body: JsonObject, accessToken: String): JsonObject {

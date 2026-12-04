@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -41,6 +42,15 @@ private fun nestedIntent(intent: Intent): Intent? =
 private fun streamOf(intent: Intent): android.net.Uri? =
     if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
     else intent.getParcelableExtra(Intent.EXTRA_STREAM)
+
+private fun dismissFullScreen(device: UiDevice) {
+    val labels = listOf("Got it", "GOT IT", "Dismiss", "OK", "Close")
+    for (label in labels) {
+        val node = device.findObject(androidx.test.uiautomator.By.text(label)) ?: continue
+        node.click()
+        return
+    }
+}
 
 private fun pressAppBack(
     rule: androidx.compose.ui.test.junit4.AndroidComposeTestRule<out TestRule, MainActivity>,
@@ -87,36 +97,57 @@ class StartAndBackTest {
     @get:Rule(order = 1)
     val compose = createAndroidComposeRule<MainActivity>()
 
-    @After fun shots() = shot("start")
-
     @Test fun startShowsActionsAndSystemBackDoesNotAskToExit() {
         compose.onNodeWithTag("playButton").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("leaderboardButton").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("reportButton").assertIsDisplayed()
         compose.onNodeWithTag("deleteDataButton").assertIsDisplayed()
         compose.onNodeWithTag("paperSurface").assertIsDisplayed()
-        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        compose.onNodeWithTag("nameLaterButton").performClick()
+        compose.onNodeWithTag("nameCard").assertDoesNotExist()
+        shot("start")
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.pressBack()
         compose.onNodeWithText("exit?", ignoreCase = true).assertDoesNotExist()
+        device.wait(androidx.test.uiautomator.Until.gone(androidx.test.uiautomator.By.pkg("com.paperglide.app")), 4_000)
+        device.pressRecentApps()
+        val tile = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.textContains("Paper Glide")), 4_000)
+        if (tile != null) tile.click() else device.pressRecentApps()
+        compose.onNodeWithTag("playButton").assertIsDisplayed()
+        compose.onNodeWithTag("nameCard").assertDoesNotExist()
         shot("start-back")
     }
 
     @Test fun playBackPausesAndBackResumes() {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         compose.onNodeWithTag("playButton").performClick()
+        dismissFullScreen(device)
         compose.onNodeWithTag("playImmersive").assertIsDisplayed()
         pressAppBack(compose)
-        compose.waitUntil(8_000) {
-            try {
-                compose.onNodeWithTag("pausedTitle").assertExists()
-                true
-            } catch (_: AssertionError) {
-                false
-            }
-        }
         compose.onNodeWithTag("pausedTitle").assertIsDisplayed()
         compose.onNodeWithText("Paused").assertIsDisplayed()
+        compose.onNodeWithTag("resumeButton").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("pauseHomeButton").assertHeightIsAtLeast(48.dp)
+        compose.activity.holdFrames(true)
+        val frozen = compose.activity.marker()
+        shot("play-pause")
         pressAppBack(compose)
         compose.onNodeWithTag("pausedTitle").assertDoesNotExist()
-        shot("play-pause")
+        assertEquals(frozen, compose.activity.marker())
+        compose.activity.holdFrames(false)
+    }
+
+    @Test fun homeMidRunReturnsPaused() {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        compose.onNodeWithTag("playButton").performClick()
+        dismissFullScreen(device)
+        compose.onNodeWithTag("playImmersive").assertIsDisplayed()
+        device.pressHome()
+        device.pressRecentApps()
+        val tile = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.textContains("Paper Glide")), 5_000)
+        if (tile != null) tile.click() else device.pressRecentApps()
+        compose.onNodeWithTag("pausedTitle").assertIsDisplayed()
+        shot("play-home")
     }
 
     @Test fun reportBackWithTextAsksToDiscard() {
@@ -169,6 +200,8 @@ class DeathLayoutTest {
         compose.onNodeWithTag("newBestLabel").assertIsDisplayed()
         compose.onNodeWithTag("deathSyncNote").assertIsDisplayed()
         compose.onNodeWithTag("nameHelper").assertIsDisplayed()
+        compose.onNodeWithTag("nameSaveButton").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("nameLaterButton").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         shot("death-worst")
         pressAppBack(compose)
         compose.onNodeWithTag("nameCard").assertDoesNotExist()
@@ -196,26 +229,66 @@ class DeathLayoutTest {
 
     @Test fun shareIntentCarriesTheCardAndSaveWritesAPicture() {
         compose.onNodeWithTag("shareButton").performClick()
-        compose.waitUntil(8_000) { Sharing.lastIntent != null }
-        val intent = Sharing.lastIntent!!
-        val send = if (intent.action == Intent.ACTION_CHOOSER) nestedIntent(intent) else intent
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val save = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("Save image")), 8_000)
+        assertNotNull("Chooser did not show Save image. Package=${device.currentPackageName}", save)
+        shot("share-chooser")
+        val intent = Sharing.lastIntent
+        assertEquals(Intent.ACTION_CHOOSER, intent?.action)
+        val send = nestedIntent(intent!!)
         assertNotNull(send)
-        assertEquals(ShareMessage.subject, send!!.getStringExtra(Intent.EXTRA_SUBJECT))
-        assertTrue(send.getStringExtra(Intent.EXTRA_TEXT)!!.contains("I scored 4 in Paper Glide"))
-        if (send.type == "image/png") {
-            assertNotNull(streamOf(send))
-            assertNotNull(send.clipData)
-        }
+        assertEquals(Intent.ACTION_SEND, send!!.action)
+        assertEquals("image/png", send.type)
+        assertEquals(ShareMessage.subject, send.getStringExtra(Intent.EXTRA_SUBJECT))
+        assertEquals("I scored 4 in Paper Glide", send.getStringExtra(Intent.EXTRA_TEXT))
+        assertNotNull(send.clipData)
+        assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val png = ShareCards.png(ShareCards.render(com.paperglide.core.ShareCard.copy(4, null))!!)
+        val uri = streamOf(send)
+        assertNotNull(uri)
+        val png = context.contentResolver.openInputStream(uri!!)?.use { it.readBytes() }
+        val bitmap = android.graphics.BitmapFactory.decodeByteArray(png, 0, png!!.size)
+        assertEquals(1080, bitmap.width)
+        assertEquals(1350, bitmap.height)
+        bitmap.recycle()
+        save!!.click()
         if (Build.VERSION.SDK_INT <= 28) {
-            val grant = InstrumentationRegistry.getInstrumentation().uiAutomation
-                .executeShellCommand("pm grant ${context.packageName} android.permission.WRITE_EXTERNAL_STORAGE")
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(grant).bufferedReader().readText()
+            val allow = device.wait(
+                androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(java.util.regex.Pattern.compile("(?i)allow"))),
+                5_000,
+            )
+            assertNotNull("API ${Build.VERSION.SDK_INT} did not ask for storage permission at save time", allow)
+            allow!!.click()
         }
-        val saved = Sharing.save(context, png, 4)
-        assertTrue("save failed on API ${Build.VERSION.SDK_INT}: ${Sharing.lastError}", saved)
-        shot("share")
+        val toast = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(Sharing.SAVED)), 8_000)
+        assertNotNull("Missing toast ${Sharing.SAVED}. error=${Sharing.lastError} path=${Sharing.lastSavedPath}", toast)
+        val path = Sharing.lastSavedPath
+        assertNotNull(path)
+        assertTrue(path!!, path.contains("/Pictures/Paper Glide/paperglide_4_") && path.endsWith(".png"))
+        val saved = android.graphics.BitmapFactory.decodeFile(path)
+        assertNotNull("Could not decode $path", saved)
+        assertEquals(1080, saved!!.width)
+        assertEquals(1350, saved.height)
+        saved.recycle()
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class DeleteFailureTest {
+    @get:Rule(order = 0)
+    val flags = Flags {
+        DebugLaunch.resetStore = true
+        DebugLaunch.fakeDelete = "fail"
+    }
+
+    @get:Rule(order = 1)
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun failedDeleteKeepsTheCopyAndTheBest() {
+        compose.onNodeWithTag("deleteDataButton").performClick()
+        compose.onNodeWithTag("deleteConfirm").performClick()
+        compose.onNodeWithText("Something went wrong. Nothing was deleted. Try again.").assertIsDisplayed()
+        compose.onNodeWithText("Best score 0").assertIsDisplayed()
     }
 }
 
@@ -235,7 +308,11 @@ class DeleteSuccessTest {
         compose.onNodeWithTag("deleteConfirm").performClick()
         compose.onNodeWithText("Your data is deleted.").assertIsDisplayed()
         compose.onNodeWithTag("nameHelper").assertIsDisplayed()
-        compose.onNodeWithTag("startBestScore").assertIsDisplayed()
+        compose.onNodeWithText("Best score 0").assertIsDisplayed()
+        compose.onNodeWithTag("identityLine").assertTextEquals("anon=none;pending=0;best=0")
+        compose.activity.recreate()
+        compose.onNodeWithTag("nameHelper").assertIsDisplayed()
+        compose.onNodeWithTag("identityLine").assertTextEquals("anon=none;pending=0;best=0")
     }
 }
 
@@ -245,7 +322,6 @@ class ShareCardPixelTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         AppContext.holder = context
-        ShareCards.forceFail = false
         val cases = listOf(
             Triple("death-card-noname-0.png", 0, null as String?),
             Triple("death-card-owen-27.png", 27, "owen"),
@@ -262,27 +338,42 @@ class ShareCardPixelTest {
             golden.recycle()
             rendered.recycle()
         }
+        val zero = assets.open("golden/death-card-noname-0.png").use { BitmapFactory.decodeStream(it) }
         val twelve = ShareCards.render(ShareCard.copy(12, null))
         assertNotNull(twelve)
         assertEquals(1080, twelve!!.width)
         assertEquals(1350, twelve.height)
+        val outside = meanError(twelve, zero) { y -> y < 700 || y > 1150 }
+        assertTrue("12 outside score band mae=${outside.first} within=${outside.second}", outside.first <= 18.0 && outside.second >= 0.80)
+        val scoreBand = meanError(twelve, zero) { y -> y in 750..1100 }
+        assertTrue("12 score band should differ from the 0 card", scoreBand.first > 1.0)
         val offer = com.paperglide.core.ShareCard.offer(12, null, ShareCards.png(twelve))
         assertTrue(offer is ShareOffer.Card)
         assertEquals("I scored 12 in Paper Glide", (offer as ShareOffer.Card).caption)
         twelve.recycle()
-        ShareCards.forceFail = true
+        zero.recycle()
+        ShareGate.blocked = true
         val failed = Sharing.intent(context, 12, null)
+        ShareGate.blocked = false
         assertEquals("text/plain", failed.type)
         assertEquals("I scored 12 in Paper Glide", failed.getStringExtra(Intent.EXTRA_TEXT))
     }
 
-    private fun meanError(actual: android.graphics.Bitmap, golden: android.graphics.Bitmap): Pair<Double, Double> {
+    private fun meanError(
+        actual: android.graphics.Bitmap,
+        golden: android.graphics.Bitmap,
+        include: (Int) -> Boolean = { true },
+    ): Pair<Double, Double> {
         var total = 0.0
         var close = 0
         var count = 0
         val step = 2
         var y = 0
         while (y < actual.height) {
+            if (!include(y)) {
+                y += step
+                continue
+            }
             var x = 0
             while (x < actual.width) {
                 val a = actual.getPixel(x, y)
@@ -318,9 +409,39 @@ class FontScaleDeathTest {
     }
 
     @Test fun largeFontKeepsLabelsReachable() {
-        for (tag in listOf("retryButton", "shareButton", "homeButton", "deathLeaderboardButton")) {
-            compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+        for (tag in listOf("retryButton", "shareButton", "homeButton", "deathLeaderboardButton", "nameSaveButton", "nameLaterButton")) {
+            compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         }
         shot("death-font-1-3")
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class SaveDenialTest {
+    @get:Rule(order = 0)
+    val flags = Flags {
+        DebugLaunch.resetStore = true
+        DebugLaunch.worstCaseDeath = true
+    }
+
+    @get:Rule(order = 1)
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun deniedPermissionShowsCouldntSave() {
+        if (Build.VERSION.SDK_INT > 28) return
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        compose.onNodeWithTag("shareButton").performClick()
+        val save = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("Save image")), 8_000)
+        assertNotNull(save)
+        save!!.click()
+        val deny = device.wait(
+            androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(java.util.regex.Pattern.compile("(?i)deny|don't allow"))),
+            5_000,
+        )
+        assertNotNull(deny)
+        deny!!.click()
+        val toast = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(Sharing.FAILED)), 8_000)
+        assertNotNull(toast)
+        assertEquals(null, Sharing.lastSavedPath)
     }
 }

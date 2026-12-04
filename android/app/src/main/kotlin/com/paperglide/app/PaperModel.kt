@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.paperglide.core.AccountBackend
 import com.paperglide.core.AccountSync
+import com.paperglide.core.AnalyticsQueue
 import com.paperglide.core.AccountTransportError
 import com.paperglide.core.AnalyticsJson
 import com.paperglide.core.AnalyticsKind
@@ -44,7 +45,8 @@ class PaperModel(
     private val storage = PrefGameStorage(gamePrefs)
     private val secure = KeystorePrefs(context)
     val sessionStore = PrefSessionStore(secure.prefs)
-    private val cloud = MemoryCloud()
+    private val cloud = PrefCloudStore(secure.prefs)
+    private val analyticsDisk = PrefAnalyticsDisk(secure.prefs)
 
     var screen by mutableStateOf(Screen.Start)
     var paused by mutableStateOf(false)
@@ -69,39 +71,37 @@ class PaperModel(
     var boardLines by mutableStateOf<List<String>>(emptyList())
     var boardEmpty by mutableStateOf<String?>(null)
     var immersive by mutableStateOf(false)
+    var identityLine by mutableStateOf("anon=none;pending=0;best=0")
+    var flightLine by mutableStateOf("score=0;run=0;ids=")
+    var framesEnabled = true
     private var boardsFrom = Screen.Start
-    val endScore: Int? = extraInt(launch, "paperGlideEndScore") ?: DebugLaunch.endScore
-    val guidedStride: Double? = extraDouble(launch, "paperGlideGuidedStride") ?: DebugLaunch.guidedStride
-    private val seed: ULong = (extraLong(launch, "paperGlideSeed") ?: DebugLaunch.seed ?: (System.nanoTime() and 0xffff)).toULong()
+    private val overrides = launchOverrides(launch)
+    val endScore: Int? = overrides.endScore
+    val guidedStride: Double? = overrides.guidedStride
+    private val seed: ULong = (overrides.seed ?: (System.nanoTime() and 0xffff)).toULong()
 
     val session: GameSession
 
     private val accounts: AccountSync
-    private val events = ArrayList<QueuedEvent>()
+    private val analytics: AnalyticsQueue
 
     init {
-        val reset = launch?.getBooleanExtra("paperGlideResetStore", false) == true || DebugLaunch.resetStore
-        if (reset) {
+        if (overrides.reset) {
             storage.clear()
-            sessionStore.clear()
             gamePrefs.edit().clear().commit()
             secure.clear()
         }
-        ShareCards.forceFail = launch?.getBooleanExtra("paperGlideForceShareFail", false) == true || DebugLaunch.forceShareFail
+        if (overrides.seedBest > 0) storage.saveBestScore(overrides.seedBest)
         val config = SupabaseConfig.load(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
-        val offline = launch?.getBooleanExtra("paperGlideOffline", false) == true || DebugLaunch.offline
-        val fake = DebugLaunch.fakeDelete
-        val backend: AccountBackend = when {
-            fake != null -> FakeDeleteBackend(fake)
-            config.isConfigured && !offline -> SupabaseAccountBackend(context, config)
-            else -> OfflineBackend
-        }
-        val configured = fake != null || (config.isConfigured && !offline)
+        val backend = accountBackend(context, config, overrides)
+        val configured = overrides.deleteMode != null || (config.isConfigured && !overrides.offline)
         accounts = AccountSync(backend, sessionStore, cloud, configured)
-        if (fake == "offline" || offline || !config.isConfigured && fake == null) accounts.prepare(false) else accounts.prepare(configured)
+        analytics = AnalyticsQueue(analyticsDisk) { events, token -> backend.submitAnalytics(events, token) }
+        val offline = overrides.offline || overrides.deleteMode == "offline" || (!config.isConfigured && overrides.deleteMode == null)
+        if (offline) accounts.prepare(false) else accounts.prepare(configured)
         session = GameSession(config = GameConfig.standard, storage = storage, seed = seed)
         best = storage.loadBestScore()
-        val worst = launch?.getBooleanExtra("paperGlideWorstCaseDeath", false) == true || DebugLaunch.worstCaseDeath
+        val worst = overrides.worstDeath
         if (worst) {
             session.endRun(4)
             val snap = session.snapshot
@@ -124,6 +124,8 @@ class PaperModel(
         best = snap.bestScore
         newBest = snap.isNewBest
         showCoach = snap.showCoach
+        identityLine = "anon=${accounts.snapshot().userID ?: "none"};pending=${accounts.snapshot().pendingCount};best=$best"
+        flightLine = flightMarker()
         if (snap.phase == RunPhase.Dead && screen == Screen.Play) {
             screen = Screen.Death
             paused = false
@@ -169,6 +171,7 @@ class PaperModel(
     fun pause() {
         if (screen != Screen.Play || paused) return
         paused = true
+        flightLine = flightMarker()
     }
 
     fun resume() {
@@ -258,6 +261,19 @@ class PaperModel(
         }
     }
 
+    fun later() {
+        showName = false
+        nameError = null
+        accounts.dismissLaunchPrompt()
+        accounts.dismissDeathPrompt()
+    }
+
+    fun flightMarker(): String {
+        val snap = session.snapshot
+        val ids = snap.obstacles.joinToString(",") { "${it.id}@${it.left.toInt()}" }
+        return "score=${snap.score};run=${snap.runID};ids=$ids"
+    }
+
     fun claim(name: String) {
         scope.launch {
             val snap = accounts.claim(name)
@@ -273,7 +289,8 @@ class PaperModel(
             when (accounts.deleteMyData()) {
                 DeleteResult.Deleted -> {
                     storage.clear()
-                    events.clear()
+                    analytics.clear()
+                    analyticsDisk.clear()
                     sessionStore.clear()
                     deleting = false
                     deleteOpen = false
@@ -284,6 +301,7 @@ class PaperModel(
                     best = 0
                     newBest = false
                     banner = DeleteCopy.success
+                    identityLine = "anon=none;pending=0;best=0"
                     screen = Screen.Start
                     immersive = false
                 }
@@ -358,31 +376,25 @@ class PaperModel(
         category: String? = null,
         text: String? = null,
     ) {
-        events += QueuedEvent(
-            id = UUID.randomUUID().toString(),
-            kind = kind,
-            occurredAt = Instant.now(),
-            page = page,
-            control = control,
-            count = count,
-            category = category,
-            text = text,
+        analytics.enqueue(
+            QueuedEvent(
+                id = UUID.randomUUID().toString(),
+                kind = kind,
+                occurredAt = Instant.now(),
+                page = page,
+                control = control,
+                count = count,
+                category = category,
+                text = text,
+            ),
         )
+        scope.launch { analytics.flush(accounts.snapshot().let { sessionStore.load()?.accessToken }) }
     }
 
-    fun analyticsPlatforms(): List<String> = events.map { AnalyticsJson.event(it)["platform"].toString() }
-
-    companion object {
-        private fun extraInt(intent: Intent?, name: String): Int? =
-            intent?.getStringExtra(name)?.toIntOrNull() ?: intent?.takeIf { it.hasExtra(name) }?.getIntExtra(name, Int.MIN_VALUE)?.takeIf { it != Int.MIN_VALUE }
-        private fun extraLong(intent: Intent?, name: String): Long? =
-            intent?.getStringExtra(name)?.toLongOrNull()
-        private fun extraDouble(intent: Intent?, name: String): Double? =
-            intent?.getStringExtra(name)?.toDoubleOrNull()
-    }
+    fun analyticsPlatforms(): List<String> = analytics.snapshot().map { AnalyticsJson.event(it)["platform"].toString() }
 }
 
-private object OfflineBackend : AccountBackend {
+internal object OfflineBackend : AccountBackend {
     override suspend fun signInAnonymously() = throw AccountTransportError.Unreachable
     override suspend fun refresh(refreshToken: String) = throw AccountTransportError.Unreachable
     override suspend fun fetchUsername(accessToken: String): String? = throw AccountTransportError.Unreachable
@@ -390,9 +402,10 @@ private object OfflineBackend : AccountBackend {
     override suspend fun submitRun(run: StoredRun, accessToken: String, platform: String) = throw AccountTransportError.Unreachable
     override suspend fun leaderboard(period: BoardPeriod, accessToken: String) = throw AccountTransportError.Unreachable
     override suspend fun deleteMyData(accessToken: String) = throw AccountTransportError.Unreachable
+    override suspend fun submitAnalytics(events: List<QueuedEvent>, accessToken: String) = throw AccountTransportError.Unreachable
 }
 
-private class FakeDeleteBackend(private val mode: String) : AccountBackend {
+internal class FakeDeleteBackend(private val mode: String) : AccountBackend {
     private val session = StoredSession("user-test", "access", "refresh", Instant.parse("2099-01-01T00:00:00Z"))
     override suspend fun signInAnonymously() = session
     override suspend fun refresh(refreshToken: String) = session
@@ -406,4 +419,5 @@ private class FakeDeleteBackend(private val mode: String) : AccountBackend {
         "fail" -> false
         else -> throw AccountTransportError.Unreachable
     }
+    override suspend fun submitAnalytics(events: List<QueuedEvent>, accessToken: String) = Unit
 }

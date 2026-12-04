@@ -28,7 +28,7 @@ object Sharing {
 
     fun offer(context: Context, score: Int, username: String?): ShareOffer {
         val copy = ShareCard.copy(score, username)
-        if (ShareCards.forceFail) return ShareOffer.Text(copy.caption)
+        if (ShareGate.blocked()) return ShareOffer.Text(copy.caption)
         val bitmap = ShareCards.render(copy) ?: return ShareOffer.Text(copy.caption)
         val png = ShareCards.png(bitmap)
         bitmap.recycle()
@@ -94,64 +94,73 @@ object Sharing {
     }
 
     @Volatile var lastError: String? = null
+    @Volatile var lastSavedPath: String? = null
+    const val RELATIVE_DIR = "Pictures/Paper Glide"
 
+    fun pictureFile(score: Int, stamp: String): File {
+        val name = "paperglide_${score}_$stamp.png"
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Paper Glide")
+        return File(dir, name)
+    }
+
+    /** Writes only to Pictures/Paper Glide. Returns false when that path cannot be proven. */
     fun save(context: Context, png: ByteArray, score: Int): Boolean {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val name = "paperglide_${score}_$stamp.png"
+        val file = pictureFile(score, stamp)
         return try {
             lastError = null
+            lastSavedPath = null
+            if (Build.VERSION.SDK_INT <= 28 &&
+                context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                lastError = "permission"
+                return false
+            }
             if (Build.VERSION.SDK_INT >= 29) {
                 val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                    put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Paper Glide")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, RELATIVE_DIR)
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
                 val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                if (uri == null) {
-                    lastError = "MediaStore insert returned null"
+                    ?: run {
+                        lastError = "MediaStore insert returned null"
+                        return false
+                    }
+                context.contentResolver.openOutputStream(uri)?.use { it.write(png) } ?: run {
+                    lastError = "MediaStore openOutputStream returned null"
                     return false
                 }
-                val stream = context.contentResolver.openOutputStream(uri)
-                if (stream == null) {
-                    lastError = "MediaStore openOutputStream returned null for $uri"
-                    return false
-                }
-                stream.use { it.write(png) }
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 context.contentResolver.update(uri, values, null, null)
-                true
+                if (!file.exists()) {
+                    lastError = "saved uri $uri but ${file.absolutePath} is missing"
+                    return false
+                }
             } else {
+                val dir = file.parentFile ?: return false
+                if (!dir.exists() && !dir.mkdirs()) {
+                    lastError = "mkdirs failed for ${dir.absolutePath}"
+                    return false
+                }
+                FileOutputStream(file).use { it.write(png) }
                 val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                    put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.TITLE, name)
-                }
-                val pictures = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-                val dir = File(pictures, "Paper Glide")
-                val file = File(dir, name)
-                if ((dir.exists() || dir.mkdirs()) && dir.canWrite()) {
-                    FileOutputStream(file).use { it.write(png) }
                     @Suppress("DEPRECATION")
-                    values.put(MediaStore.Images.Media.DATA, file.absolutePath)
-                    context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    context.sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(file)))
-                    return true
+                    put(MediaStore.Images.Media.DATA, file.absolutePath)
                 }
-                val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                if (uri == null) {
-                    lastError = "MediaStore insert returned null (pictures canWrite=${pictures?.canWrite()})"
-                    return false
-                }
-                val stream = context.contentResolver.openOutputStream(uri)
-                if (stream == null) {
-                    lastError = "MediaStore openOutputStream returned null for $uri"
-                    return false
-                }
-                stream.use { it.write(png) }
-                true
+                context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                context.sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(file)))
             }
+            if (!file.exists()) {
+                lastError = "file missing after save: ${file.absolutePath}"
+                return false
+            }
+            lastSavedPath = file.absolutePath
+            true
         } catch (error: Exception) {
             lastError = error.toString()
             false
@@ -168,8 +177,27 @@ object Sharing {
 class SaveImageActivity : Activity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT <= 28 &&
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
+            return
+        }
+        finishSave()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) finishSave()
+        else {
+            android.widget.Toast.makeText(this, Sharing.FAILED, android.widget.Toast.LENGTH_SHORT).show()
+            finish()
+        }
+    }
+
+    private fun finishSave() {
         val uri = streamUri(intent)
-        val score = intent.getIntExtra("score", 0)
+        val score = intent.getIntExtra("score", Sharing.lastScore)
         val png = uri?.let { Sharing.readUri(this, it) }
         val ok = png != null && Sharing.save(this, png, score)
         android.widget.Toast.makeText(this, if (ok) Sharing.SAVED else Sharing.FAILED, android.widget.Toast.LENGTH_SHORT).show()

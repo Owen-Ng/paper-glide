@@ -60,7 +60,27 @@ jobs:
       - name: Unit tests, fixture tests, and debug build
         if: steps.skip.outputs.skip != 'true'
         working-directory: android
-        run: ./gradlew :core:test :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+        run: |
+          set -euo pipefail
+          ./gradlew :core:test :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace
+          python3 - << 'PY'
+          import sys, zipfile
+          apk = "app/build/outputs/apk/release/app-release.apk"
+          banned = [b"DebugLaunch", b"paperGlideResetStore", b"paperGlideForceShareFail", b"paperGlideWorstCaseDeath", b"paperGlideEndScore", b"paperGlideOffline", b"forceFail"]
+          found = []
+          with zipfile.ZipFile(apk) as archive:
+              for name in archive.namelist():
+                  if not name.endswith(".dex"):
+                      continue
+                  data = archive.read(name)
+                  for needle in banned:
+                      if needle in data:
+                          found.append(f"{name}:{needle.decode()}")
+          if found:
+              print("Release APK contains debug hooks:", ", ".join(found))
+              sys.exit(1)
+          print("Release APK has no debug launch hooks")
+          PY
 
       - name: Upload unit results
         if: always() && steps.skip.outputs.skip != 'true'
@@ -227,17 +247,44 @@ jobs:
           api=$("$ANDROID_HOME/platform-tools/adb" shell getprop ro.build.version.sdk | tr -d '\r')
           adb="$ANDROID_HOME/platform-tools/adb"
           if [[ "$api" -le 28 ]]; then
-            "$adb" shell pm grant com.paperglide.app android.permission.WRITE_EXTERNAL_STORAGE
             "$adb" shell "mkdir -p '/sdcard/Pictures/Paper Glide' && chmod 777 /sdcard /sdcard/Pictures '/sdcard/Pictures/Paper Glide'"
           fi
+          mkdir -p app/build/outputs/androidTest-results/connected/debug
           instrument=$("$adb" shell am instrument -w \
             -e profile "${{ matrix.profile }}" \
             com.paperglide.app.test/androidx.test.runner.AndroidJUnitRunner 2>&1)
           status=$?
-          printf '%s\n' "$instrument"
-          if printf '%s\n' "$instrument" | grep -q "FAILURES!!!"; then
-            status=1
-          fi
+          printf '%s\n' "$instrument" | tee /tmp/instrument.txt
+          python3 - "$status" /tmp/instrument.txt << 'PY'
+          import re, sys
+          text = open(sys.argv[2], encoding="utf-8", errors="replace").read()
+          shell = int(sys.argv[1])
+          ok = re.search(r"OK \((\d+) tests\)", text)
+          failed = re.search(r"Tests run: (\d+),  Failures: (\d+)", text)
+          finished = re.search(r"run finished: (\d+) tests, (\d+) failed", text)
+          code = re.search(r"INSTRUMENTATION_CODE: (-?\d+)", text)
+          crashed = "Process crashed" in text
+          count = int(ok.group(1)) if ok else (int(failed.group(1)) if failed else 0)
+          failures = 0 if ok else (int(failed.group(2)) if failed else -1)
+          if finished and int(finished.group(2)) > 0:
+              failures = int(finished.group(2))
+          if code and int(code.group(1)) != 0:
+              failures = max(failures, 1)
+          if crashed and not ok:
+              failures = max(failures, 1)
+          if not ok and failures < 0:
+              failures = 1
+          xml = f"""<?xml version='1.0' encoding='UTF-8' ?>
+          <testsuites tests='{count}' failures='{max(failures,0)}'>
+            <testsuite name='android' tests='{count}' failures='{max(failures,0)}'/>
+          </testsuites>
+          """
+          open("app/build/outputs/androidTest-results/connected/debug/instrument.xml","w").write(xml)
+          print(f"parsed tests={count} failures={failures} shell={shell}")
+          if count <= 0 or failures != 0:
+              sys.exit(1)
+          PY
+          status=$?
           echo "---- instrumentation results ----"
           find app/build/outputs/androidTest-results -name '*.xml' -print -exec cat {} \;
           echo "---- logcat ----"

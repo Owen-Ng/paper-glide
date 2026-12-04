@@ -4,17 +4,11 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.mandatorySystemGestures
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -23,6 +17,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.collect
 class MainActivity : ComponentActivity() {
     private lateinit var model: PaperModel
 
@@ -34,17 +29,23 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             window.decorView.isForceDarkAllowed = false
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
         }
         model = PaperModel(applicationContext, lifecycleScope, intent)
         setContent {
-            val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.mandatorySystemGestures)
             PaperTheme {
-                Box(Modifier.fillMaxSize().windowInsetsPadding(bars).padding()) {
+                Box(Modifier.fillMaxSize()) {
                     AndroidView(
                         factory = { GameSurface(it, model) },
                         modifier = Modifier.fillMaxSize(),
                     )
-                    BackHandler(enabled = backEnabled(model)) { model.back() }
+                    val inApp = model.deleteOpen || model.reportOpen || model.discardReport || model.showName || model.screen != Screen.Start
+                    BackHandler(enabled = inApp) { model.back() }
+                    PredictiveBackHandler(enabled = !inApp) { progress ->
+                        progress.collect { }
+                        moveTaskToBack(true)
+                    }
                     PaperApp(model)
                     LaunchedEffect(model.screen, model.paused) {
                         val play = model.screen == Screen.Play
@@ -72,13 +73,14 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    fun holdFrames(hold: Boolean) {
+        model.framesEnabled = !hold
+    }
+
+    fun marker(): String = model.flightLine
+
     override fun onPause() {
         super.onPause()
         if (::model.isInitialized) model.onPause()
     }
-}
-
-private fun backEnabled(model: PaperModel): Boolean {
-    if (model.deleteOpen || model.reportOpen || model.discardReport || model.showName) return true
-    return model.screen != Screen.Start
 }

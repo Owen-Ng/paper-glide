@@ -42,6 +42,7 @@ interface AccountBackend {
     suspend fun submitRun(run: StoredRun, accessToken: String, platform: String): SubmitAck
     suspend fun leaderboard(period: BoardPeriod, accessToken: String): LeaderboardPage
     suspend fun deleteMyData(accessToken: String): Boolean
+    suspend fun submitAnalytics(events: List<QueuedEvent>, accessToken: String)
 }
 
 interface SessionStore {
@@ -59,6 +60,8 @@ interface CloudStore {
     fun saveUserID(userID: String?)
     fun loadBoard(period: BoardPeriod): CachedBoard?
     fun saveBoard(board: CachedBoard?, period: BoardPeriod)
+    fun loadLaunchPromptDismissed(): Boolean
+    fun saveLaunchPromptDismissed(dismissed: Boolean)
     fun clear()
 }
 
@@ -73,6 +76,7 @@ class MemoryCloudStore : CloudStore {
     var username: String? = null
     var userID: String? = null
     val boards = mutableMapOf<BoardPeriod, CachedBoard>()
+    var launchPromptDismissed = false
     override fun loadRuns() = runs
     override fun saveRuns(runs: List<StoredRun>) { this.runs = runs }
     override fun loadUsername() = username
@@ -83,11 +87,14 @@ class MemoryCloudStore : CloudStore {
     override fun saveBoard(board: CachedBoard?, period: BoardPeriod) {
         if (board == null) boards.remove(period) else boards[period] = board
     }
+    override fun loadLaunchPromptDismissed() = launchPromptDismissed
+    override fun saveLaunchPromptDismissed(dismissed: Boolean) { launchPromptDismissed = dismissed }
     override fun clear() {
         runs = emptyList()
         username = null
         userID = null
         boards.clear()
+        launchPromptDismissed = false
     }
 }
 
@@ -131,7 +138,7 @@ class AccountSync(
     private val boards = mutableMapOf<BoardPeriod, CachedBoard>()
     private var syncing = false
     private var online = false
-    private var launchPromptDismissed = false
+    private var launchPromptDismissed = store.loadLaunchPromptDismissed()
     private var deathPromptVisible = false
     private var deathPromptUsed = false
     private var launchedWithoutNetwork = false
@@ -179,6 +186,7 @@ class AccountSync(
 
     fun dismissLaunchPrompt(): AccountSnapshot {
         launchPromptDismissed = true
+        store.saveLaunchPromptDismissed(true)
         return snapshot()
     }
 
@@ -217,6 +225,7 @@ class AccountSync(
                     launchPromptDismissed = true
                     deathPromptVisible = false
                     store.saveUsername(saved)
+                    store.saveLaunchPromptDismissed(true)
                     flush()
                 }
                 is UsernameClaim.Rejected -> {
@@ -385,6 +394,51 @@ class AccountSync(
         sessions.clear()
         store.clear()
     }
+}
+
+/** Disk-backed analytics queue. A failed post leaves the events in [store]. */
+class AnalyticsQueue(
+    private val store: AnalyticsDisk,
+    private val post: suspend (List<QueuedEvent>, String) -> Unit,
+) {
+    private val events = store.load().toMutableList()
+
+    fun snapshot(): List<QueuedEvent> = events.toList()
+
+    fun enqueue(event: QueuedEvent) {
+        events += event
+        store.save(events.toList())
+    }
+
+    fun clear() {
+        events.clear()
+        store.save(emptyList())
+    }
+
+    suspend fun flush(accessToken: String?): Boolean {
+        if (events.isEmpty()) return true
+        val token = accessToken ?: return false
+        val batch = events.take(50)
+        return try {
+            post(batch, token)
+            repeat(batch.size) { events.removeAt(0) }
+            store.save(events.toList())
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+}
+
+interface AnalyticsDisk {
+    fun load(): List<QueuedEvent>
+    fun save(events: List<QueuedEvent>)
+}
+
+class MemoryAnalyticsDisk(initial: List<QueuedEvent> = emptyList()) : AnalyticsDisk {
+    var events: List<QueuedEvent> = initial
+    override fun load() = events
+    override fun save(events: List<QueuedEvent>) { this.events = events }
 }
 
 enum class AnalyticsKind(val wire: String) {

@@ -44,7 +44,7 @@ class GameSurface(context: Context, private val model: PaperModel) :
         if (!running) return
         val dt = if (lastFrame == 0L) 1.0 / 60.0 else (frameTimeNanos - lastFrame) / 1_000_000_000.0
         lastFrame = frameTimeNanos
-        if (model.screen == Screen.Play && !model.paused && model.endScore == null && model.guidedStride == null && dt > 0) {
+        if (model.framesEnabled && model.screen == Screen.Play && !model.paused && model.endScore == null && model.guidedStride == null && dt > 0) {
             model.session.step(dt)
             model.publishSnapshot()
         }

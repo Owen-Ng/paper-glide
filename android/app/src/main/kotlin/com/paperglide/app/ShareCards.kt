@@ -14,10 +14,7 @@ import com.paperglide.core.ShareCardCopy
 import java.io.ByteArrayOutputStream
 
 object ShareCards {
-    @Volatile var forceFail: Boolean = false
-
     fun render(copy: ShareCardCopy): Bitmap? {
-        if (forceFail) return null
         val fraunces = typeface(R.font.fraunces_variable, "'wght' 600, 'SOFT' 100, 'opsz' 9, 'WONK' 0") ?: return null
         val scoreFace = typeface(R.font.fraunces_variable, "'wght' 800, 'SOFT' 100, 'opsz' 9, 'WONK' 0") ?: return null
         val nunito = typeface(R.font.nunito_variable, "'wght' 700") ?: return null

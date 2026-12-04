@@ -5,8 +5,11 @@ import android.content.SharedPreferences
 import android.util.Base64
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.paperglide.core.BoardEntry
 import com.paperglide.core.BoardPeriod
 import com.paperglide.core.CachedBoard
+import com.paperglide.core.LeaderboardPage
+import com.paperglide.core.RunSyncState
 import com.paperglide.core.CloudStore
 import com.paperglide.core.GameStorage
 import com.paperglide.core.SessionStore
@@ -78,24 +81,111 @@ class PrefGameStorage(private val prefs: SharedPreferences) : GameStorage {
     }
 }
 
-class MemoryCloud : CloudStore {
-    private var runs = emptyList<StoredRun>()
-    private var username: String? = null
-    private var userID: String? = null
-    override fun loadRuns() = runs
-    override fun saveRuns(runs: List<StoredRun>) { this.runs = runs }
-    override fun loadUsername() = username
-    override fun saveUsername(username: String?) { this.username = username }
-    override fun loadUserID() = userID
-    override fun saveUserID(userID: String?) { this.userID = userID }
-    override fun loadBoard(period: BoardPeriod): CachedBoard? = null
-    override fun saveBoard(board: CachedBoard?, period: BoardPeriod) = Unit
+/** Runs, name, boards, and the launch-prompt flag. Same encrypted file as the anon session. */
+class PrefCloudStore(private val secure: SharedPreferences) : CloudStore {
+    override fun loadRuns(): List<StoredRun> = decodeRuns(secure.getString(RUNS, null))
+    override fun saveRuns(runs: List<StoredRun>) {
+        secure.edit().putString(RUNS, encodeRuns(runs)).commit()
+    }
+    override fun loadUsername() = secure.getString(NAME, null)
+    override fun saveUsername(username: String?) {
+        secure.edit().putString(NAME, username).commit()
+    }
+    override fun loadUserID() = secure.getString(USER, null)
+    override fun saveUserID(userID: String?) {
+        secure.edit().putString(USER, userID).commit()
+    }
+    override fun loadBoard(period: BoardPeriod): CachedBoard? = decodeBoard(secure.getString(boardKey(period), null))
+    override fun saveBoard(board: CachedBoard?, period: BoardPeriod) {
+        if (board == null) secure.edit().remove(boardKey(period)).commit()
+        else secure.edit().putString(boardKey(period), encodeBoard(board)).commit()
+    }
+    override fun loadLaunchPromptDismissed() = secure.getBoolean(DISMISSED, false)
+    override fun saveLaunchPromptDismissed(dismissed: Boolean) {
+        secure.edit().putBoolean(DISMISSED, dismissed).commit()
+    }
     override fun clear() {
-        runs = emptyList()
-        username = null
-        userID = null
+        secure.edit().remove(RUNS).remove(NAME).remove(USER).remove(DISMISSED).apply {
+            BoardPeriod.entries.forEach { remove(boardKey(it)) }
+        }.commit()
+    }
+
+    companion object {
+        const val RUNS = "cloud_runs"
+        const val NAME = "cloud_username"
+        const val USER = "cloud_user_id"
+        const val DISMISSED = "launch_prompt_dismissed"
+        fun boardKey(period: BoardPeriod) = "board_${period.name}"
     }
 }
+
+class PrefAnalyticsDisk(private val secure: SharedPreferences) : com.paperglide.core.AnalyticsDisk {
+    override fun load(): List<com.paperglide.core.QueuedEvent> = decodeEvents(secure.getString(KEY, null))
+    override fun save(events: List<com.paperglide.core.QueuedEvent>) {
+        secure.edit().putString(KEY, encodeEvents(events)).commit()
+    }
+    fun clear() { secure.edit().remove(KEY).commit() }
+    companion object { const val KEY = "analytics_queue" }
+}
+
+private fun encodeBoard(board: CachedBoard): String {
+    val page = board.page
+    val lines = page.entries.joinToString("\n") { "${it.rank}\t${it.username}\t${it.score}\t${it.isYou}" }
+    val you = page.you?.let { "${it.rank}\t${it.username}\t${it.score}\t${it.isYou}" }.orEmpty()
+    return "${page.fetchedAt}\n$you\n--\n$lines"
+}
+
+private fun decodeBoard(raw: String?): CachedBoard? {
+    if (raw.isNullOrBlank()) return null
+    val parts = raw.split("\n--\n", limit = 2)
+    if (parts.size != 2) return null
+    val head = parts[0].split('\n')
+    val fetched = runCatching { Instant.parse(head.first()) }.getOrNull() ?: return null
+    val you = head.drop(1).firstOrNull()?.let(::decodeEntry)
+    val entries = parts[1].lineSequence().filter { it.isNotBlank() }.mapNotNull(::decodeEntry).toList()
+    return CachedBoard(LeaderboardPage(entries, you, fetched))
+}
+
+private fun decodeEntry(line: String): BoardEntry? {
+    val bits = line.split('\t')
+    if (bits.size != 4) return null
+    return BoardEntry(bits[0].toIntOrNull() ?: return null, bits[1], bits[2].toIntOrNull() ?: return null, bits[3].toBoolean())
+}
+
+private fun encodeRuns(runs: List<StoredRun>): String =
+    runs.joinToString("\n") { "${it.id}\t${it.score}\t${it.durationSeconds}\t${it.playedAt}\t${it.state}" }
+
+private fun decodeRuns(raw: String?): List<StoredRun> =
+    raw?.lineSequence()?.filter { it.isNotBlank() }?.mapNotNull { line ->
+        val parts = line.split('\t')
+        if (parts.size != 5) return@mapNotNull null
+        runCatching {
+            StoredRun(parts[0], parts[1].toInt(), parts[2].toDouble(), Instant.parse(parts[3]), RunSyncState.valueOf(parts[4]))
+        }.getOrNull()
+    }?.toList().orEmpty()
+
+private fun encodeEvents(events: List<com.paperglide.core.QueuedEvent>): String =
+    events.joinToString("\n") {
+        listOf(it.id, it.kind.name, it.occurredAt.toString(), it.page.orEmpty(), it.control.orEmpty(), it.count?.toString().orEmpty(), it.category.orEmpty(), it.text.orEmpty()).joinToString("\t")
+    }
+
+private fun decodeEvents(raw: String?): List<com.paperglide.core.QueuedEvent> =
+    raw?.lineSequence()?.filter { it.isNotBlank() }?.mapNotNull { line ->
+        val parts = line.split('\t')
+        if (parts.size < 3) return@mapNotNull null
+        runCatching {
+            com.paperglide.core.QueuedEvent(
+                id = parts[0],
+                kind = com.paperglide.core.AnalyticsKind.valueOf(parts[1]),
+                occurredAt = Instant.parse(parts[2]),
+                page = parts.getOrNull(3)?.ifBlank { null },
+                control = parts.getOrNull(4)?.ifBlank { null },
+                count = parts.getOrNull(5)?.toIntOrNull(),
+                category = parts.getOrNull(6)?.ifBlank { null },
+                text = parts.getOrNull(7)?.ifBlank { null },
+            )
+        }.getOrNull()
+    }?.toList().orEmpty()
 
 fun userIdFromJwt(token: String): String? {
     val parts = token.split('.')
