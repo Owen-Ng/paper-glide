@@ -8,11 +8,16 @@ import UniformTypeIdentifiers
 /// PNG passed to the system share sheet. The caption is the share message.
 struct ScoreCardPNG: Transferable {
     let png: Data
+    #if DEBUG
+    /// Which ShareLink value this is. The PNG bytes are the same for both.
+    /// "item" is the shared value. "preview" is only the sheet's preview image.
+    var purpose: String = "item"
+    #endif
 
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(exportedContentType: .png) { card in
             #if DEBUG
-            ShareTransferLog.shared.record(png: card.png)
+            ShareTransferLog.shared.record(png: card.png, purpose: card.purpose)
             #endif
             return card.png
         }
@@ -25,15 +30,20 @@ struct ScoreCardPNG: Transferable {
 final class ShareTransferLog {
     static let shared = ShareTransferLog()
 
-    private(set) var label = "n=0;bytes=0;w=0;h=0"
+    private(set) var label = "item=0;preview=0;last=;bytes=0;w=0;h=0"
     private let lock = NSLock()
-    private var count = 0
+    private var itemCount = 0
+    private var previewCount = 0
 
-    func record(png: Data) {
+    func record(png: Data, purpose: String) {
         let size = Self.pngSize(png)
         lock.lock()
-        count += 1
-        let line = "n=\(count);bytes=\(png.count);w=\(size.0);h=\(size.1)"
+        if purpose == "preview" {
+            previewCount += 1
+        } else {
+            itemCount += 1
+        }
+        let line = "item=\(itemCount);preview=\(previewCount);last=\(purpose);bytes=\(png.count);w=\(size.0);h=\(size.1)"
         lock.unlock()
         if Thread.isMainThread {
             label = line

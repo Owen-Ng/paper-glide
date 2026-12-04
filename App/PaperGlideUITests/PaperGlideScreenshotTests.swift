@@ -12,6 +12,8 @@ import XCTest
 /// Nothing in that test forces the score.
 private struct CopiedShare {
     var text: String?
+    var last = ""
+    var itemCount = 0
     var pixelWidth = 0
     var pixelHeight = 0
     var byteCount = 0
@@ -70,21 +72,23 @@ final class PaperGlideScreenshotTests: XCTestCase {
         XCTAssertNotNil(saveImage, "Save Image was not in the share sheet. Nearby labels: \(nearbyShareLabels(app))")
         XCTAssertTrue(cardPreviewVisible(app), "Share preview did not show the card. Nearby labels: \(nearbyShareLabels(app))")
         save("hook-04-share-sheet")
-        let beforeCopy = settledTransferCount(app)
+        let beforeCopy = settledItemExports(app)
         if copy!.isHittable {
             copy!.tap()
         } else {
             copy!.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
-        let transferred = waitForTransfer(app, above: beforeCopy)
+        let transferred = itemExportAfterCopy(app, above: beforeCopy)
         dismissShareSheet(app)
         XCTAssertGreaterThan(
-            transferred.byteCount,
-            8_000,
-            "Copy did not export the score card. before=\(beforeCopy) readout=\(transferLabel(app))"
+            transferred.itemCount,
+            beforeCopy,
+            "Copy did not export the share item. before=\(beforeCopy) readout=\(transferLabel(app))"
         )
-        XCTAssertEqual(transferred.pixelWidth, 1080, "exported card width")
-        XCTAssertEqual(transferred.pixelHeight, 1350, "exported card height")
+        XCTAssertEqual(transferred.last, "item", "Copy exported \(transferred.last), not the share item")
+        XCTAssertGreaterThan(transferred.byteCount, 8_000, "share item PNG")
+        XCTAssertEqual(transferred.pixelWidth, 1080, "share item width")
+        XCTAssertEqual(transferred.pixelHeight, 1350, "share item height")
 
         let deathScore = app.staticTexts["deathScore"]
         XCTAssertTrue(deathScore.waitForExistence(timeout: 5))
@@ -220,37 +224,46 @@ final class PaperGlideScreenshotTests: XCTestCase {
         Int(label.split(separator: " ").last.map(String.init) ?? "") ?? -1
     }
 
-    /// Count of ShareLink PNG exports after the sheet has stopped requesting more.
-    private func settledTransferCount(_ app: XCUIApplication) -> Int {
-        let deadline = Date().addingTimeInterval(2)
-        var last = transferCount(app)
+    /// Item-export count once the open sheet has stopped asking for more PNGs.
+    /// Preview exports do not count.
+    private func settledItemExports(_ app: XCUIApplication) -> Int {
+        let deadline = Date().addingTimeInterval(3)
+        var last = transferLabel(app)
         var stableSince = Date()
         while Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-            let count = transferCount(app)
-            if count != last {
-                last = count
+            let label = transferLabel(app)
+            if label != last {
+                last = label
                 stableSince = Date()
-            } else if Date().timeIntervalSince(stableSince) >= 0.6 {
+            } else if Date().timeIntervalSince(stableSince) >= 0.8 {
                 break
             }
         }
-        return last
+        return itemExports(last)
     }
 
-    /// ShareLink's transferable export must run again because Copy was tapped.
-    private func waitForTransfer(_ app: XCUIApplication, above baseline: Int) -> CopiedShare {
+    /// Fails when Copy does not cause a new export of the share item.
+    /// A timeout is a failure. The preview's PNG is not a success.
+    private func itemExportAfterCopy(_ app: XCUIApplication, above baseline: Int) -> CopiedShare {
         let deadline = Date().addingTimeInterval(8)
         var label = transferLabel(app)
         while Date() < deadline {
             label = transferLabel(app)
-            if transferCount(app) > baseline, payloadBytes(label) > 8_000 {
-                break
+            if itemExports(label) > baseline {
+                return copiedShare(label)
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
-        return CopiedShare(
+        XCTFail("Copy did not export the share item within 8s. before=\(baseline) readout=\(label)")
+        return copiedShare(label)
+    }
+
+    private func copiedShare(_ label: String) -> CopiedShare {
+        CopiedShare(
             text: nil,
+            last: payloadField(label, "last") ?? "",
+            itemCount: itemExports(label),
             pixelWidth: Int(payloadField(label, "w") ?? "") ?? 0,
             pixelHeight: Int(payloadField(label, "h") ?? "") ?? 0,
             byteCount: payloadBytes(label)
@@ -262,8 +275,8 @@ final class PaperGlideScreenshotTests: XCTestCase {
         return readout.exists ? readout.label : ""
     }
 
-    private func transferCount(_ app: XCUIApplication) -> Int {
-        Int(payloadField(transferLabel(app), "n") ?? "") ?? 0
+    private func itemExports(_ label: String) -> Int {
+        Int(payloadField(label, "item") ?? "") ?? 0
     }
 
     private func payloadBytes(_ label: String) -> Int {

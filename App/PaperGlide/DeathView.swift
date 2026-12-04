@@ -154,7 +154,7 @@ struct DeathView: View {
                 item: card,
                 subject: Text(copy.subject),
                 message: Text(caption),
-                preview: SharePreview(copy.subject, image: card)
+                preview: SharePreview(copy.subject, image: previewCard(card))
             ) {
                 shareLabel(tight: tight)
             }
@@ -172,6 +172,18 @@ struct DeathView: View {
             .accessibilityIdentifier("shareButton")
             .id(caption)
         }
+    }
+
+    /// Release passes the same value for the item and the preview.
+    /// Debug marks the preview so a test can ignore that export.
+    private func previewCard(_ card: ScoreCardPNG) -> ScoreCardPNG {
+        #if DEBUG
+        var preview = card
+        preview.purpose = "preview"
+        return preview
+        #else
+        return card
+        #endif
     }
 }
 
