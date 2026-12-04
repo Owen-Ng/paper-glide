@@ -82,7 +82,7 @@ fun PaperApp(model: PaperModel, modifier: Modifier = Modifier) {
             .semantics { contentDescription = "theme=paper-light" },
         color = if (model.screen == Screen.Play) Color.Transparent else Sky,
     ) {
-        Text(model.screen.name, modifier = Modifier.testTag("screenName"), fontSize = 1.sp, color = Color.Transparent)
+        Text(model.screen.name, modifier = Modifier.testTag("screenName"), fontSize = 10.sp, color = Ink)
         when (model.screen) {
             Screen.Start -> StartScreen(model)
             Screen.Play -> PlayScreen(model)

@@ -283,8 +283,15 @@ class DeathLayoutTest {
             assertNotNull("API ${Build.VERSION.SDK_INT} did not ask for storage permission at save time", allow)
             allow!!.click()
         }
-        val toast = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(Sharing.SAVED)), 8_000)
-        assertNotNull("Missing toast ${Sharing.SAVED}. error=${Sharing.lastError} path=${Sharing.lastSavedPath}", toast)
+        compose.waitUntil(8_000) {
+            try {
+                compose.onNodeWithTag("banner").assertTextEquals(Sharing.SAVED)
+                true
+            } catch (_: AssertionError) {
+                false
+            }
+        }
+        compose.onNodeWithTag("banner").assertTextEquals(Sharing.SAVED)
         val path = Sharing.lastSavedPath
         assertNotNull(path)
         assertTrue(path!!, path.contains("/Pictures/Paper Glide/paperglide_4_") && path.endsWith(".png"))
@@ -467,8 +474,15 @@ class SaveDenialTest {
         )
         assertNotNull(deny)
         deny!!.click()
-        val toast = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(Sharing.FAILED)), 8_000)
-        assertNotNull(toast)
+        compose.waitUntil(8_000) {
+            try {
+                compose.onNodeWithTag("banner").assertTextEquals(Sharing.FAILED)
+                true
+            } catch (_: AssertionError) {
+                false
+            }
+        }
+        compose.onNodeWithTag("banner").assertTextEquals(Sharing.FAILED)
         assertEquals(null, Sharing.lastSavedPath)
     }
 }

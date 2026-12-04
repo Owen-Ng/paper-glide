@@ -83,6 +83,16 @@ class MainActivity : ComponentActivity() {
 
     fun marker(): String = model.flightLine
 
+    override fun onResume() {
+        super.onResume()
+        if (::model.isInitialized) {
+            Sharing.pendingBanner?.let {
+                model.banner = it
+                Sharing.pendingBanner = null
+            }
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         if (::model.isInitialized) model.onPause()

@@ -95,6 +95,7 @@ object Sharing {
 
     @Volatile var lastError: String? = null
     @Volatile var lastSavedPath: String? = null
+    @Volatile var pendingBanner: String? = null
     const val RELATIVE_DIR = "Pictures/Paper Glide"
 
     fun pictureFile(score: Int, stamp: String): File {
@@ -190,6 +191,7 @@ class SaveImageActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) finishSave()
         else {
+            Sharing.pendingBanner = Sharing.FAILED
             android.widget.Toast.makeText(this, Sharing.FAILED, android.widget.Toast.LENGTH_SHORT).show()
             finish()
         }
@@ -200,7 +202,9 @@ class SaveImageActivity : Activity() {
         val score = intent.getIntExtra("score", Sharing.lastScore)
         val png = uri?.let { Sharing.readUri(this, it) }
         val ok = png != null && Sharing.save(this, png, score)
-        android.widget.Toast.makeText(this, if (ok) Sharing.SAVED else Sharing.FAILED, android.widget.Toast.LENGTH_SHORT).show()
+        val message = if (ok) Sharing.SAVED else Sharing.FAILED
+        Sharing.pendingBanner = message
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
         finish()
     }
 }
