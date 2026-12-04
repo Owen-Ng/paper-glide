@@ -320,7 +320,14 @@ class DeathLayoutTest {
         compose.waitForIdle()
         if (runCatching { compose.onNodeWithTag("banner").assertTextEquals(Sharing.SAVED) }.isFailure) {
             device.pressBack()
-            compose.waitForIdle()
+            compose.waitUntil(8_000) {
+                try {
+                    compose.onNodeWithTag("banner").assertTextEquals(Sharing.SAVED)
+                    true
+                } catch (_: AssertionError) {
+                    false
+                }
+            }
         }
         compose.onNodeWithTag("banner").assertTextEquals(Sharing.SAVED)
         val path = Sharing.lastSavedPath

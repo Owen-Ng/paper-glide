@@ -68,7 +68,7 @@ object Sharing {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(send, ShareMessage.subject).apply {
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         if (Build.VERSION.SDK_INT >= 34) {
             val pending = PendingIntent.getBroadcast(
