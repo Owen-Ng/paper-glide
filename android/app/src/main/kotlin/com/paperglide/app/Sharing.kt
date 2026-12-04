@@ -1,6 +1,9 @@
 package com.paperglide.app
 
 import android.app.Activity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Context
@@ -95,7 +98,7 @@ object Sharing {
 
     @Volatile var lastError: String? = null
     @Volatile var lastSavedPath: String? = null
-    var pendingBanner by androidx.compose.runtime.mutableStateOf<String?>(null)
+    var pendingBanner by mutableStateOf<String?>(null)
     const val RELATIVE_DIR = "Pictures/Paper Glide"
 
     fun pictureFile(score: Int, stamp: String): File {
