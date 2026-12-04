@@ -63,9 +63,9 @@ class MainActivity : ComponentActivity() {
                     }
                     LaunchedEffect(model.shareRequested) {
                         if (!model.shareRequested) return@LaunchedEffect
-                        val launch = Sharing.intent(this@MainActivity, model.score, model.claimedName())
                         model.shareRequested = false
                         try {
+                            val launch = Sharing.intent(this@MainActivity, model.score, model.claimedName())
                             startActivity(launch)
                         } catch (error: Throwable) {
                             Sharing.lastError = error.toString()

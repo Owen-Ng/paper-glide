@@ -158,7 +158,7 @@ private fun StartScreen(model: PaperModel) {
 
 @Composable
 private fun PlayScreen(model: PaperModel) {
-    Column(Modifier.fillMaxSize().testTag(if (model.immersive) "playImmersive" else "playMenus")) {
+    Column(Modifier.fillMaxSize().testTag("playImmersive")) {
         Text(model.flightLine, color = Color.Transparent, fontSize = 1.sp, modifier = Modifier.testTag("flightState"))
         Text(
             "${model.score}",

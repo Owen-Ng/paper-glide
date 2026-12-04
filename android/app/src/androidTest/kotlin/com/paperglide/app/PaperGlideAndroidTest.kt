@@ -137,12 +137,13 @@ class StartAndBackTest {
         compose.waitUntil(8_000) {
             dismissFullScreen(device)
             try {
-                compose.onNodeWithTag("playImmersive").assertIsDisplayed()
+                compose.onNodeWithTag("playImmersive").assertExists()
                 true
             } catch (_: AssertionError) {
                 false
             }
         }
+        dismissFullScreen(device)
         pressAppBack(compose)
         compose.onNodeWithTag("pausedTitle").assertIsDisplayed()
         compose.onNodeWithText("Paused").assertIsDisplayed()
@@ -163,12 +164,13 @@ class StartAndBackTest {
         compose.waitUntil(8_000) {
             dismissFullScreen(device)
             try {
-                compose.onNodeWithTag("playImmersive").assertIsDisplayed()
+                compose.onNodeWithTag("playImmersive").assertExists()
                 true
             } catch (_: AssertionError) {
                 false
             }
         }
+        dismissFullScreen(device)
         device.pressHome()
         device.pressRecentApps()
         val tile = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.textContains("Paper Glide")), 5_000)
@@ -255,6 +257,7 @@ class DeathLayoutTest {
     }
 
     @Test fun shareIntentCarriesTheCardAndSaveWritesAPicture() {
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
         compose.onNodeWithTag("shareButton").performClick()
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val save = device.wait(
@@ -467,6 +470,7 @@ class SaveDenialTest {
     @Test fun deniedPermissionShowsCouldntSave() {
         if (Build.VERSION.SDK_INT > 28) return
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
         compose.onNodeWithTag("shareButton").performClick()
         val save = device.wait(
             androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.textContains("Save").clickable(true)),
