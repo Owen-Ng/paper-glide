@@ -11,10 +11,10 @@ final class PaperGlideDeleteUITests: XCTestCase {
         let app = launch()
         dismissName(app)
         let alert = openDelete(app)
-        XCTAssertTrue(
-            alert.staticTexts[deleteBody].exists || alert.label.contains("This removes your name"),
-            "alert did not show the delete body: \(alert.label)"
-        )
+        let body = alert.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "This removes your name")
+        ).firstMatch
+        XCTAssertTrue(body.exists, "alert did not show the delete body")
         XCTAssertTrue(alert.buttons["Cancel"].isEnabled)
         XCTAssertTrue(alert.buttons["Delete"].isEnabled)
         save(app, "delete-confirm-dialog")

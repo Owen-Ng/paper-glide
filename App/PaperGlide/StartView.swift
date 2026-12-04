@@ -103,20 +103,24 @@ struct StartView: View {
                 .alert("Delete your data?", isPresented: $confirmDelete) {
                     Button("Cancel", role: .cancel) {}
                     Button("Delete", role: .destructive) {
-                        deleting = true
-                        Task {
-                            let result = await cloud.deleteMyData()
-                            if result == .deleted {
-                                model.resetToFreshInstall()
-                            }
-                            deleting = false
-                            switch result {
-                            case .deleted:
-                                toast = ("deleteToast", "Your data is deleted.")
-                            case .offline:
-                                toast = ("deleteToast", "You're offline. Connect and try again.")
-                            case .failed:
-                                toast = ("deleteToast", "Something went wrong. Nothing was deleted. Try again.")
+                        // The alert dismissal drops a state change made in this action.
+                        // The next turn is what shows Deleting...
+                        DispatchQueue.main.async {
+                            deleting = true
+                            Task {
+                                let result = await cloud.deleteMyData()
+                                if result == .deleted {
+                                    model.resetToFreshInstall()
+                                }
+                                deleting = false
+                                switch result {
+                                case .deleted:
+                                    toast = ("deleteToast", "Your data is deleted.")
+                                case .offline:
+                                    toast = ("deleteToast", "You're offline. Connect and try again.")
+                                case .failed:
+                                    toast = ("deleteToast", "Something went wrong. Nothing was deleted. Try again.")
+                                }
                             }
                         }
                     }
@@ -174,6 +178,7 @@ struct StartView: View {
                     .font(.system(.body, design: .rounded).weight(.medium))
                     .foregroundStyle(AppTheme.ink.opacity(0.7))
                     .accessibilityIdentifier("deleteProgress")
+                    .accessibilityLabel("Deleting...")
                 HStack(spacing: 12) {
                     Button("Cancel") {}
                         .buttonStyle(.bordered)
