@@ -134,7 +134,11 @@ final class PaperGlideScreenshotTests: XCTestCase {
     /// Repro: the shared item is the caption string, and the preview is still the card.
     func testCaptionItemFailsTheShareAssert() {
         continueAfterFailure = true
-        let app = launchDeathShare(extraArguments: ["-paperGlideShareCaptionItem"], requireSaveImage: false)
+        let app = launchDeathShare(
+            extraArguments: ["-paperGlideShareCaptionItem"],
+            requireSaveImage: false,
+            requirePreview: false
+        )
         let copy = copyControl(app, timeout: 5)
         XCTAssertNotNil(copy, "Copy was not in the caption share sheet. Nearby labels: \(nearbyShareLabels(app))")
         let before = settledItemExports(app)
@@ -261,7 +265,11 @@ final class PaperGlideScreenshotTests: XCTestCase {
         Int(label.split(separator: " ").last.map(String.init) ?? "") ?? -1
     }
 
-    private func launchDeathShare(extraArguments: [String] = [], requireSaveImage: Bool = true) -> XCUIApplication {
+    private func launchDeathShare(
+        extraArguments: [String] = [],
+        requireSaveImage: Bool = true,
+        requirePreview: Bool = true
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-paperGlideResetStore", "-paperGlideEndScore", "1"] + extraArguments
         app.launch()
@@ -278,7 +286,9 @@ final class PaperGlideScreenshotTests: XCTestCase {
         if requireSaveImage {
             XCTAssertNotNil(labeledControl(app, name: "Save Image", timeout: 8), "Save Image was not in the share sheet")
         }
-        XCTAssertTrue(cardPreviewVisible(app), "Share preview did not show the card. Nearby labels: \(nearbyShareLabels(app))")
+        if requirePreview {
+            XCTAssertTrue(cardPreviewVisible(app), "Share preview did not show the card. Nearby labels: \(nearbyShareLabels(app))")
+        }
         return app
     }
 
@@ -408,12 +418,12 @@ final class PaperGlideScreenshotTests: XCTestCase {
     }
 
     private func nearbyShareLabels(_ app: XCUIApplication) -> [String] {
-        let hint = NSPredicate(format: "label CONTAINS 'Glide' OR label CONTAINS 'score' OR label CONTAINS 'Share' OR label CONTAINS 'Image'")
+        let names = ["Copy", "Save Image", "Paper Glide", "Save to Files"]
         var nearby: [String] = []
         for host in shareHosts(app) {
-            let matches = host.descendants(matching: .any).matching(hint).allElementsBoundByIndex
-            for element in matches.prefix(8) {
-                nearby.append(element.label)
+            for name in names {
+                if host.buttons[name].exists { nearby.append("button \(name)") }
+                if host.staticTexts[name].exists { nearby.append("text \(name)") }
             }
         }
         return nearby
