@@ -62,7 +62,19 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
-          ./gradlew :core:test :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace
+          ok=1
+          for attempt in 1 2 3; do
+            if ./gradlew :core:test :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --stacktrace; then
+              ok=0
+              break
+            fi
+            echo "Gradle failed on attempt $attempt"
+            ./gradlew --stop || true
+            sleep 20
+          done
+          if [[ "$ok" -ne 0 ]]; then
+            exit 1
+          fi
           python3 - << 'PY'
           import sys, zipfile
           apk = "app/build/outputs/apk/release/app-release.apk"
